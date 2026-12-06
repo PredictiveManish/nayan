@@ -54,7 +54,7 @@ and marked unavailable when they cannot.**
 ## Install
 
 ```bash
-git clone https://github.com/yourname/nayan
+git clone https://github.com/predictivemanish/nayan
 cd nayan
 
 pip install -e .              # core: dashboard, CLI, GGUF reader, Ollama, cloud

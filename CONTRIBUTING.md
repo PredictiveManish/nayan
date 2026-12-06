@@ -6,7 +6,7 @@ backends, no build step in the frontend.
 ## Setup
 
 ```bash
-git clone https://github.com/yourname/nayan
+git clone https://github.com/predictivemanish/nayan
 cd nayan
 python -m venv .venv && source .venv/bin/activate
 pip install -e '.[dev]'
