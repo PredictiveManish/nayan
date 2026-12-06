@@ -1,0 +1,64 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nayan-llm"
+version = "0.3.0"
+description = "See every number inside a language model: tokens, attention, logit lens, KV cache and the exact decision behind each word."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "nayan contributors" }]
+keywords = ["llm", "interpretability", "mechanistic-interpretability", "ollama", "gguf", "kv-cache", "attention", "logit-lens"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.27",
+  "httpx>=0.27",
+  "pydantic>=2.5",
+  "typer>=0.12",
+  "rich>=13.7",
+  "psutil>=5.9",
+  "regex>=2023.10",
+  "huggingface_hub>=0.23",
+]
+
+[project.optional-dependencies]
+deep = ["torch>=2.2", "transformers>=4.40", "safetensors>=0.4"]
+dev = ["pytest>=8.0", "ruff>=0.4"]
+
+[project.scripts]
+nayan = "nayan.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/yourname/nayan"
+Issues = "https://github.com/yourname/nayan/issues"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+include = ["nayan*"]
+
+[tool.setuptools.package-data]
+nayan = ["web/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+  "deep: needs torch + transformers + a downloaded model",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
