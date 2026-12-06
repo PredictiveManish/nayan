@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nayan-llm"
-version = "0.3.0"
+version = "0.5.0"
 description = "See every number inside a language model: tokens, attention, logit lens, KV cache and the exact decision behind each word."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -223,6 +223,21 @@ reads the top prediction. At the last layer this must reproduce the model's real
 output — and there is a test that asserts exactly that, so the lens cannot drift
 away from the model it claims to explain.
 
+## How far it goes
+
+Generation is bounded by one real thing: the context window. Past it there are no
+positions left to put a token in, so the run stops and says so.
+
+| stop reason | what it means |
+|---|---|
+| `end token` | the model chose to finish |
+| `context full` | prompt + generated reached the window |
+| `your cap` | you set a limit |
+| `stopped by you` | you pressed Stop |
+
+Nothing else is capped. A 171-token story on a 135M model, or 2,000 tokens on a
+7B, both run to the model's own ending.
+
 ## Themes
 
 Two palettes, same structure: a dark one for long sessions and a light one for

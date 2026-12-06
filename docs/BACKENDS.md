@@ -28,7 +28,7 @@ Notes:
   the attention matrix, so nayan loads with `attn_implementation="eager"`. That
   is slower than SDPA; it is the price of seeing the weights.
 - **dtype defaults to float32 on CPU** and bfloat16 elsewhere. Override with
-  `nayan_DTYPE=float16`.
+  `NAYAN_DTYPE=float16`.
 - **Models are cached in memory** per process, so the second run does not reload.
 - Any `AutoModelForCausalLM` works. Models with sliding-window attention report
   their own cache sizes.

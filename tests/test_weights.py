@@ -21,9 +21,9 @@ from nayan.weights import WeightsFile, describe_tensor
 # The committed fixture is a real 1.1 MB llama file, F32 throughout.
 FIXTURE = "tests/fixtures/stories260K.gguf"
 
-# A quantised file is optional: point nayan_Q4_FIXTURE at any Q4_0 .gguf to
+# A quantised file is optional: point NAYAN_Q4_FIXTURE at any Q4_0 .gguf to
 # run the quantisation-specific golden checks as well.
-Q4_FIXTURE = os.environ.get("nayan_Q4_FIXTURE", "")
+Q4_FIXTURE = os.environ.get("NAYAN_Q4_FIXTURE", "")
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +37,7 @@ def fixture_path():
 @pytest.fixture(scope="module")
 def q4_path():
     if not Q4_FIXTURE or not Path(Q4_FIXTURE).is_file():
-        pytest.skip("set nayan_Q4_FIXTURE to a Q4_0 .gguf to run this")
+        pytest.skip("set NAYAN_Q4_FIXTURE to a Q4_0 .gguf to run this")
     return Q4_FIXTURE
 
 

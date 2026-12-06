@@ -97,6 +97,11 @@ per token = 2 x layers x kv_heads x head_dim x bytes_per_element
 A 7B model with 28 layers, 4 KV heads and 128 head-dim in fp16 costs
 **56 KB per token**. At 32k tokens that is 1.79 GB, on top of the weights.
 
+Generation ends when the model emits its end-of-sequence token, or when the
+context window is full — whichever comes first. Both are recorded in the trace as
+`stop_reason`. Nothing else stops it: the token count is not a budget, it is an
+outcome.
+
 This is why grouped-query attention exists: 32 KV heads instead of 4 would make
 that cache eight times larger for almost no quality gain.
 
