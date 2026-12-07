@@ -4,19 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nayan-llm"
-version = "0.5.0"
+version = "1.0.3"
 description = "See every number inside a language model: tokens, attention, logit lens, KV cache and the exact decision behind each word."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "nayan contributors" }]
 keywords = ["llm", "interpretability", "mechanistic-interpretability", "ollama", "gguf", "kv-cache", "attention", "logit-lens"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: MIT License",
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
@@ -34,7 +34,7 @@ dependencies = [
 
 [project.optional-dependencies]
 deep = ["torch>=2.2", "transformers>=4.40", "safetensors>=0.4"]
-dev = ["pytest>=8.0", "ruff>=0.4"]
+dev = ["pytest>=8.0", "ruff>=0.4", "gguf>=0.10"]
 
 [project.scripts]
 nayan = "nayan.cli:main"

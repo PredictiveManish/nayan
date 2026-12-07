@@ -53,13 +53,36 @@ and marked unavailable when they cannot.**
 
 ## Install
 
+**No terminal?** Download the binary for your computer from the
+[Releases](../../releases) page and double-click it — Windows, macOS or Linux.
+Full walkthrough in [docs/INSTALL.md](docs/INSTALL.md).
+
+**One command:**
+
+```bash
+pip install nayan-llm && nayan serve
+```
+
+**From a clone** (add `[deep]` for the attention and logit-lens views):
+
 ```bash
 git clone https://github.com/predictivemanish/nayan
 cd nayan
-
-pip install -e .              # core: dashboard, CLI, GGUF reader, Ollama, cloud
-pip install -e '.[deep]'      # + torch and transformers for the full layer view
+pip install -e '.[deep]'
+nayan serve            # or double-click start-nayan.sh / start-nayan.bat
 ```
+
+> **Renamed from glassbox.** The distribution is `nayan-llm`, the command is
+> `nayan`, the import is `nayan`. If you had the old one installed, remove it
+> first — its console script points at a module that no longer exists:
+>
+> ```bash
+> pip uninstall -y glassbox-llm
+> pip install -e .
+> ```
+>
+> Config and traces moved from `~/.glassbox` to `~/.nayan`, and the environment
+> variables are `NAYAN_*` (`NAYAN_HOME`, `NAYAN_DTYPE`, `NAYAN_THREADS`).
 
 Python 3.10+. The deep lens needs `torch` and `transformers`; everything else
 works without them.
@@ -113,6 +136,36 @@ nayan providers add groq https://api.groq.com/openai/v1 GROQ_API_KEY
 ```
 
 Keys are read from environment variables and never written to disk.
+
+## First run
+
+Open the dashboard with nothing configured and it walks you through three steps:
+get a model (one click for a 257 MB starter that runs on any laptop), run a
+prompt, then look around. Dismiss it and it stays gone.
+
+![first run](docs/screenshots/10-first-run.png)
+
+**Six experiments** run themselves, each set up to show one thing:
+
+| experiment | what it shows |
+|---|---|
+| Watch a word form | where in the network the answer appears |
+| Feel the randomness | temperature 1.2 — run it twice, get different text |
+| Make it babble | temperature 2.0, every step a gamble |
+| Make it certain | temperature 0.1, almost always the same token |
+| Confuse it | nonsense in, a confident next token out |
+| Watch memory grow | a longer answer, then the KV cache it cost |
+
+**Guess the next token.** The model is a next-token predictor, so play it: five
+candidates, one was actually chosen. Pick, get scored, next round. It teaches
+what a "decision" is faster than any paragraph.
+
+![guess](docs/screenshots/11-guess.png)
+
+**A glossary** behind the `?` in the top bar — 22 terms in plain language, from
+*token* to *KV cache*, searchable.
+
+![glossary](docs/screenshots/12-glossary.png)
 
 ## The eight views
 

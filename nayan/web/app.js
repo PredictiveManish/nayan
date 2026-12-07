@@ -13,6 +13,8 @@ const state = {
   step: 0,
   attnScale: "head",
   tokMode: "mine",
+  afterRunTab: null,
+  onboarded: false,
   running: false,
   abort: null,
 };
@@ -40,7 +42,10 @@ const fmtCount = (n) => {
   return String(n);
 };
 const fmtPct = (p) => (p === null || p === undefined) ? "—" : (p * 100).toFixed(1) + "%";
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+// Every model-derived string that reaches innerHTML goes through this.
+// Quotes are escaped too, so it is safe inside an attribute as well as in text.
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 function toast(msg, ms = 5200) {
   const t = el("div", "toast", msg);
@@ -48,7 +53,14 @@ function toast(msg, ms = 5200) {
   setTimeout(() => t.remove(), ms);
 }
 
+function authHeaders(extra) {
+  const meta = document.querySelector('meta[name="nayan-token"]');
+  const token = meta ? meta.getAttribute("content") : "";
+  return Object.assign({}, extra || {}, token ? { "X-Nayan-Token": token } : {});
+}
+
 async function api(path, opts = {}) {
+  opts = Object.assign({}, opts, { headers: authHeaders(opts.headers) });
   const res = await fetch(path, opts);
   if (!res.ok) {
     let detail = res.statusText;
@@ -238,7 +250,7 @@ async function runPrompt() {
   try {
     const res = await fetch("/api/run/stream", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: authHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ model: state.model, prompt, params }),
       signal: ctrl.signal,
     });
@@ -291,7 +303,14 @@ function handleEvent(ev) {
     state.live = null;
     liveStop();
     A.i = 0;
-    renderView();
+    G.options = []; G.answered = false;
+    if (state.afterRunTab) {
+      const t = state.afterRunTab;
+      state.afterRunTab = null;
+      setTab(t);
+    } else {
+      renderView();
+    }
     toast("run complete · " + (ev.trace.steps || []).length + " steps recorded");
   } else if (ev.kind === "error") {
     state.lastError = ev.message;
@@ -534,6 +553,182 @@ async function downloadTwin(id, btn) {
   }
 }
 
+/* ---- glossary: plain words for the machinery ---- */
+const GLOSSARY = [
+  ["token", "A chunk of text the model treats as one unit — a word, part of a word, or a single character. 'France' is one token; 'unbelievable' might be three."],
+  ["tokenizer", "The rulebook that cuts text into tokens and gives each one an id. It is fixed before training and never changes."],
+  ["embedding", "The row of numbers a token becomes on the way in. 'cat' might be 576 numbers. Similar meanings end up with similar numbers."],
+  ["unembedding / lm_head", "The last table. It scores every token in the vocabulary against the model's final state — one number per possible next token."],
+  ["logit", "A raw score, before probabilities. Bigger means more likely, but they are not percentages until softmax runs."],
+  ["softmax", "Turns a list of scores into probabilities that sum to 100%. It exaggerates differences: a slightly bigger score becomes a much bigger share."],
+  ["temperature", "How much the model is allowed to gamble. 0 = always pick the top token. 1 = its natural distribution. 2 = chaotic."],
+  ["top-k", "Keep only the k most likely tokens, throw the rest away, then renormalise. A hard cut."],
+  ["top-p (nucleus)", "Keep the smallest set of tokens whose probabilities add up to p. Adapts to how confident the model is."],
+  ["attention", "How each token looks back at earlier tokens and decides which ones matter. Every head keeps a weight for every earlier position."],
+  ["attention head", "One independent way of looking. A model runs several in parallel per layer — 9 heads means 9 different views of the same sentence."],
+  ["layer / block", "One repeating unit of the network: attention, then a small feed-forward network. Stack 30 of them and you have a 30-layer model."],
+  ["residual stream", "The running total that flows through the layers. Each block reads it, changes it a little, and adds the change back."],
+  ["logit lens", "A trick: take a middle layer's output and push it through the model's own last table, to see what it would have said at that point."],
+  ["prefill", "The first pass, over your whole prompt at once. Parallel and fast."],
+  ["decode", "Every token after that, one at a time. Slower, because each step waits for the last."],
+  ["KV cache", "What the model remembers about the past so it does not recompute it. It grows with every token: that is why long chats get slower."],
+  ["context window", "The maximum number of tokens the model can hold at once. Past it, there is no position left to put a token in."],
+  ["quantisation", "Storing weights as 4-bit codes instead of 16-bit numbers, to make the file smaller. Cheaper, slightly less exact."],
+  ["entropy", "How undecided the model is, in bits. 0 means certain; 5 bits means it is torn between many options."],
+  ["greedy", "Always take the single most likely token. Deterministic — the same prompt always gives the same answer."],
+  ["seed", "A number that makes the randomness repeatable. Same seed, same prompt, same output."],
+];
+
+function renderGlossary(filter) {
+  const box = document.getElementById("glossary-list");
+  if (!box) return;
+  box.innerHTML = "";
+  const q = (filter || "").toLowerCase();
+  const rows = GLOSSARY.filter(([t, d]) => !q || t.includes(q) || d.toLowerCase().includes(q));
+  if (!rows.length) { box.innerHTML = "<div class='hint'>nothing matches</div>"; return; }
+  for (const [term, def] of rows) {
+    const d = el("div", "gitem");
+    d.appendChild(el("div", "gterm", term));
+    d.appendChild(el("div", "gdef", def));
+    box.appendChild(d);
+  }
+}
+
+function onboardingCard() {
+  const p = el("div", "panel onboard");
+  p.innerHTML = "<h3>First time here? Three steps.</h3>" +
+    "<div class='note'>Nayan opens a language model and shows the numbers behind each word it " +
+    "writes. Nothing is hidden and nothing is sent anywhere.</div>";
+
+  const steps = el("div", "osteps");
+
+  // 1. a model
+  const s1 = el("div", "ostep");
+  const haveModel = !!state.model;
+  s1.innerHTML = "<span class='onum'>1</span><div><b>Get a model</b><span>" +
+    (haveModel ? "Selected: <code>" + esc(state.model) + "</code>"
+               : "No model yet. A 257 MB one runs on any laptop, no GPU.") + "</span></div>";
+  if (!haveModel) {
+    const b = el("button", "btn btn-primary btn-sm", "Download a starter model (257 MB)");
+    b.onclick = () => downloadTwin("hf:HuggingFaceTB/SmolLM2-135M-Instruct", b);
+    s1.appendChild(b);
+  }
+  steps.appendChild(s1);
+
+  // 2. a prompt
+  const s2 = el("div", "ostep");
+  s2.innerHTML = "<span class='onum'>2</span><div><b>Run a prompt</b>" +
+    "<span>One click, and every step it takes is recorded.</span></div>";
+  const runB = el("button", "btn btn-sm", "Try: \"The capital of France is\"");
+  runB.onclick = () => {
+    $("#prompt").value = "The capital of France is";
+    $("#p-tokens").value = "";
+    $("#p-temp").value = "0";
+    runFromHere();
+  };
+  s2.appendChild(runB);
+  steps.appendChild(s2);
+
+  // 3. where to look
+  const s3 = el("div", "ostep");
+  s3.innerHTML = "<span class='onum'>3</span><div><b>Then look around</b><span>" +
+    "<b>Live</b> — the five boxes, one token at a time. " +
+    "<b>Layers</b> — what each block wanted to say. " +
+    "<b>Attention</b> — what it looked at. " +
+    "<b>Weights</b> — the numbers in the file itself.</span></div>";
+  steps.appendChild(s3);
+  p.appendChild(steps);
+
+  const done = el("button", "btn btn-ghost btn-sm", "Got it, hide this");
+  done.onclick = () => {
+    state.onboarded = true;
+    try { localStorage.setItem("nayan-onboarded", "1"); } catch (e) {}
+    renderView();
+  };
+  const row = el("div", "empty-actions");
+  row.appendChild(done);
+  const g = el("button", "btn btn-ghost btn-sm", "What do these words mean?");
+  g.onclick = () => { $("#glossary").hidden = false; renderGlossary(""); };
+  row.appendChild(g);
+  p.appendChild(row);
+  return p;
+}
+
+function experimentsPanel() {
+  const p = el("div", "panel");
+  p.style.marginTop = "14px";
+  p.innerHTML = "<h3>Things to try <span class='sub'>each one fills in the prompt and runs it</span></h3>";
+  const grid = el("div", "expgrid");
+  for (const x of EXPERIMENTS) grid.appendChild(experimentCard(x));
+  p.appendChild(grid);
+  return p;
+}
+
+/* ---- experiments: things to try when you have no idea where to start ---- */
+const EXPERIMENTS = [
+  { id: "form", title: "Watch a word form",
+    what: "Greedy decoding. See where in the network the answer appears.",
+    prompt: "The capital of France is", temp: 0, tokens: "", tab: "layers" },
+  { id: "random", title: "Feel the randomness",
+    what: "Temperature 1.2. Run it twice — the answer changes.",
+    prompt: "Write the first line of a story about a robot.", temp: 1.2, tokens: "", tab: "decision" },
+  { id: "babble", title: "Make it babble",
+    what: "Temperature 2. Every step becomes a gamble.",
+    prompt: "The ocean is", temp: 2.0, tokens: "20", tab: "live" },
+  { id: "certain", title: "Make it certain",
+    what: "Temperature 0.1. Almost always the same token.",
+    prompt: "The ocean is", temp: 0.1, tokens: "", tab: "live" },
+  { id: "nonsense", title: "Confuse it",
+    what: "Nonsense input still produces a confident next token.",
+    prompt: "flurbo ganting zib zib the", temp: 0, tokens: "12", tab: "tokens" },
+  { id: "memory", title: "Watch memory grow",
+    what: "A longer answer, then look at what the KV cache costs.",
+    prompt: "Tell me a short story about a girl named Lily.", temp: 0.7, tokens: "", tab: "memory" },
+];
+
+function experimentCard(x) {
+  const c = el("div", "expcard");
+  c.innerHTML = "<b>" + esc(x.title) + "</b><span>" + esc(x.what) + "</span>";
+  const b = el("button", "btn btn-sm", "Try it");
+  b.onclick = () => runExperiment(x);
+  c.appendChild(b);
+  return c;
+}
+
+async function runExperiment(x) {
+  $("#prompt").value = x.prompt;
+  $("#p-tokens").value = x.tokens;
+  $("#p-temp").value = String(x.temp);
+  if (!canRun()) { toast("pick a model first — the list is on the left"); return; }
+  state.afterRunTab = x.tab;
+  await runPrompt();
+}
+
+/* ---- guess the next token: the model is a next-token predictor, so play it ---- */
+const G = { step: 0, options: [], answered: false, picked: null, right: 0, total: 0 };
+
+function startGuess(stepIndex, steps) {
+  const s = steps[Math.min(stepIndex, steps.length - 1)];
+  const cands = (s.candidates || []).slice(0, 5);
+  if (cands.length < 2) return;
+  G.step = Math.min(stepIndex, steps.length - 1);
+  G.options = cands.map(c => ({ text: c.text, prob: c.prob, chosen: c.chosen }))
+    .sort(() => Math.random() - 0.5);
+  G.answered = false;
+  G.picked = null;
+  renderView();
+}
+
+function answerGuess(i) {
+  if (G.answered) return;
+  G.answered = true;
+  G.picked = i;
+  const right = G.options[i].chosen;
+  G.total += 1;
+  if (right) G.right += 1;
+  renderView();
+}
+
 /* ---- live: the five boxes, one token at a time ---- */
 const A = { i: 0, timer: null, playing: false, speed: 1400, sweep: 0 };
 
@@ -575,6 +770,7 @@ function viewLive(view, tr) {
   const nLayers = card.n_layers || (state.models.find(m => m.id === state.model) || {}).n_layers || 0;
 
   if (!steps.length) {
+    if (!state.onboarded) view.appendChild(onboardingCard());
     emptyPanel(view, "Watch it think",
       "Five boxes, left to right: your text becomes tokens, the tokens pass through every block, " +
       "the last table scores every token the model knows, and one is chosen. Then it runs again " +
@@ -587,6 +783,7 @@ function viewLive(view, tr) {
       p.appendChild(el("div", "note err", state.lastError));
       view.appendChild(p);
     }
+    view.appendChild(experimentsPanel());
     return;
   }
 
@@ -1578,6 +1775,50 @@ function viewDecision(view, tr) {
   top.appendChild(outStrip);
   view.appendChild(top);
 
+  // the model is a next-token predictor; make that a game
+  const game = el("div", "panel game");
+  game.innerHTML = "<h3>Guess the next token <span class='sub'>the model chose one of these five — " +
+    "can you pick the same one?</span></h3>";
+  if (!G.options.length || G.step !== sel) {
+    const start = el("button", "btn btn-primary btn-sm", "Play on step " + sel);
+    start.onclick = () => startGuess(sel, steps);
+    game.appendChild(start);
+    if (G.total) game.appendChild(el("span", "score", "score " + G.right + " / " + G.total));
+  } else {
+    const opts = el("div", "goptions");
+    G.options.forEach((o, i) => {
+      const b = el("button", "gopt");
+      b.textContent = o.text;
+      if (G.answered) {
+        if (o.chosen) b.classList.add("right");
+        else if (i === G.picked) b.classList.add("wrong");
+        b.disabled = true;
+        const p = el("span", "gprob", fmtPct(o.prob));
+        b.appendChild(p);
+      }
+      b.onclick = () => answerGuess(i);
+      opts.appendChild(b);
+    });
+    game.appendChild(opts);
+    if (G.answered) {
+      const verdict = el("div", "verdict");
+      const hit = G.options[G.picked] && G.options[G.picked].chosen;
+      verdict.className = "verdict " + (hit ? "good" : "bad");
+      verdict.textContent = hit
+        ? "Right — that was the model's choice. It gave it " + fmtPct(G.options[G.picked].prob) + "."
+        : "It picked " + JSON.stringify(G.options.find(o => o.chosen).text) +
+          " at " + fmtPct(G.options.find(o => o.chosen).prob) + ".";
+      game.appendChild(verdict);
+      const next = el("button", "btn btn-sm", "Next round");
+      next.onclick = () => startGuess(Math.floor(Math.random() * steps.length), steps);
+      const row = el("div", "empty-actions");
+      row.appendChild(next);
+      row.appendChild(el("span", "score", "score " + G.right + " / " + G.total));
+      game.appendChild(row);
+    }
+  }
+  view.appendChild(game);
+
   const s = steps[sel];
   const grid = el("div", "decgrid");
 
@@ -1924,8 +2165,15 @@ function wire() {
   $("#dl-query").addEventListener("keydown", e => { if (e.key === "Enter") searchHF(); });
   $("#dl-ollama-btn").onclick = startOllama;
   $("#btn-theme").onclick = toggleTheme;
+  $("#btn-glossary").onclick = () => {
+    $("#glossary").hidden = false;
+    renderGlossary("");
+    setTimeout(() => { const i = $("#glossary-search"); if (i) i.focus(); }, 50);
+  };
+  $("#glossary-close").onclick = () => { $("#glossary").hidden = true; };
+  $("#glossary-search").oninput = (e) => renderGlossary(e.target.value);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { $("#drawer").hidden = true; hideTip(); }
+    if (e.key === "Escape") { $("#drawer").hidden = true; $("#glossary").hidden = true; hideTip(); }
   });
 }
 
@@ -1940,6 +2188,10 @@ function toggleTheme() {
   const now = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
   applyTheme(now);
 }
+(function initOnboarding() {
+  try { state.onboarded = localStorage.getItem("nayan-onboarded") === "1"; } catch (e) {}
+})();
+
 (function initTheme() {
   let saved = "dark";
   try { saved = localStorage.getItem("nayan-theme") || "dark"; } catch (e) {}

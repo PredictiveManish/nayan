@@ -10,7 +10,10 @@ from nayan.server import app
 
 @pytest.fixture(scope="module")
 def client():
-    return TestClient(app)
+    """A client that talks to the app the way the dashboard does."""
+    c = TestClient(app, base_url="http://localhost")
+    c.headers.update({"X-Nayan-Token": app.state.token})
+    return c
 
 
 def test_health(client):

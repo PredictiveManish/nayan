@@ -1,0 +1,145 @@
+# Publish a release when you push a tag like v1.0.0.
+#
+#   git tag v1.0.0
+#   git push origin v1.0.0
+#
+# It runs the tests, builds a standalone binary for Windows, macOS and Linux,
+# builds the Python package, and attaches all of them to a GitHub Release.
+
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # the deep tests need torch and a real model, and they are the ones that
+      # check the interpretability claims -- so CI runs them, not skips them
+      - run: pip install -e ".[deep,dev]"
+      - name: Cache the test model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: smollm2-135m-v1
+      # The cache starts empty, so the model has to be fetched once before the
+      # tests run -- otherwise they skip and CI goes green without checking
+      # anything that matters.
+      - name: Download the test model
+        run: |
+          python -c "from huggingface_hub import snapshot_download as d; d('HuggingFaceTB/SmolLM2-135M-Instruct')"
+      - run: pytest -q
+        env:
+          NAYAN_REQUIRE_DEEP: "1"
+
+  binaries:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: nayan-windows-x64.exe
+          - os: macos-latest
+            artifact: nayan-macos-arm64
+          - os: ubuntu-latest
+            artifact: nayan-linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyinstaller
+      - run: pip install -e .
+      - run: pyinstaller packaging/nayan.spec --distpath dist --workpath build
+      - name: Rename the binary
+        shell: bash
+        run: |
+          if [ -f dist/nayan.exe ]; then mv dist/nayan.exe "dist/${{ matrix.artifact }}";
+          else mv dist/nayan "dist/${{ matrix.artifact }}"; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+
+  package:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build
+      - run: python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package
+          path: dist/*
+
+  # Publishes to PyPI using trusted publishing -- no token stored anywhere.
+  # One-time setup on pypi.org: add a "trusted publisher" for project nayan-llm
+  # pointing at this repo, workflow "release.yml", environment "pypi".
+  publish:
+    needs: [package]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/nayan-llm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  release:
+    needs: [binaries, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*
+          generate_release_notes: true
+          body: |
+            ## Run it without installing anything
+
+            Download the file for your computer, then double-click it:
+
+            | your computer | file |
+            |---|---|
+            | Windows | `nayan-windows-x64.exe` |
+            | macOS (Apple silicon) | `nayan-macos-arm64` |
+            | Linux | `nayan-linux-x64` |
+
+            Your browser opens at http://127.0.0.1:8765. On macOS and Linux you
+            may need `chmod +x` first, and macOS will ask you to confirm the
+            first time (System Settings → Privacy & Security → Open Anyway).
+
+            ## Or install it with Python
+
+            ```bash
+            pip install nayan-llm
+            nayan serve
+            ```
+
+            You need a model to look at. The dashboard offers a 257 MB starter
+            on first run, or use any model you already have in Ollama.

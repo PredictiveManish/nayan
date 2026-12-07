@@ -7,6 +7,7 @@ because it is the same weights and the same unembedding.
 """
 
 import math
+import os
 
 import pytest
 
@@ -30,10 +31,18 @@ def _available():
     return any("SmolLM2-135M-Instruct" in p.name for p in root.glob("models--*"))
 
 
+def _require_deep() -> bool:
+    """CI sets this, so a missing torch or model is a failure, not a skip."""
+    return os.environ.get("NAYAN_REQUIRE_DEEP") == "1"
+
+
 @pytest.fixture(scope="module")
 def backend():
     if not _available():
-        pytest.skip("torch/transformers or the test model is not available")
+        message = "torch/transformers or the test model is not available"
+        if _require_deep():
+            pytest.fail(message + " (NAYAN_REQUIRE_DEEP=1)")
+        pytest.skip(message)
     from nayan.backends.transformers_backend import TransformersBackend
     return TransformersBackend()
 
@@ -82,7 +91,7 @@ def test_attention_peak_points_at_a_real_token(greedy_run):
 
 
 def test_logit_lens_reproduces_the_model_at_the_last_layer(greedy_run):
-    """The decisive check: layer L's lens must equal what the model actually said."""
+    """At the output layer the lens must equal what the model actually said."""
     final_layer = greedy_run.prefill.layers[-1]
     model_choice = greedy_run.prefill.candidates[0]
     lens_choice = final_layer.logit_lens[0]
@@ -90,6 +99,67 @@ def test_logit_lens_reproduces_the_model_at_the_last_layer(greedy_run):
         "logit lens disagrees with the model's own output -- the lens is wired wrong"
     )
     assert math.isclose(lens_choice["prob"], model_choice.prob, rel_tol=0.02)
+
+
+def test_intermediate_lens_matches_a_manual_recomputation(backend, greedy_run):
+    """The real check, and the one the last-layer test cannot make.
+
+    Recompute the lens for a few *intermediate* layers from the raw hidden
+    states, with code that does not share the backend's helpers, and compare.
+    This catches a wrong layer index, a missing norm, or a norm applied twice.
+    """
+    import torch
+
+    model, tok, info = backend.load(MODEL)
+    ids = tok(greedy_run.rendered_prompt, add_special_tokens=False)["input_ids"]
+    with torch.no_grad():
+        out = model(torch.tensor([ids]), output_hidden_states=True)
+
+    norm = model.model.norm
+    head = model.get_output_embeddings()
+    n_layers = greedy_run.model_card["n_layers"]
+    assert len(out.hidden_states) == n_layers + 1, (
+        "hidden_states should be embedding + one per block"
+    )
+
+    for layer in (0, 3, n_layers // 2, n_layers - 2):
+        snap = greedy_run.prefill.layers[layer]
+        h = out.hidden_states[layer + 1][0, -1]
+        x = norm(h.reshape(1, 1, -1))
+        logits = head(x)[0, -1].float()
+        probs = torch.softmax(logits, dim=-1)
+        top = torch.topk(probs, k=5)
+
+        assert [int(t) for t in top.indices.tolist()] == [c["id"] for c in snap.logit_lens], (
+            f"layer {layer}: lens ids disagree with a manual recomputation"
+        )
+        for got, want in zip(snap.logit_lens, top.values.tolist()):
+            assert math.isclose(got["prob"], want, rel_tol=0.02, abs_tol=1e-6), layer
+
+
+def test_the_last_hidden_state_is_already_normed(backend, greedy_run):
+    """Documents the assumption the lens relies on, instead of leaving it implicit."""
+    import torch
+
+    model, tok, _ = backend.load(MODEL)
+    ids = tok(greedy_run.rendered_prompt, add_special_tokens=False)["input_ids"]
+    with torch.no_grad():
+        out = model(torch.tensor([ids]), output_hidden_states=True)
+
+    head = model.get_output_embeddings()
+    norm = model.model.norm
+    last = out.hidden_states[-1][0, -1]
+
+    direct = head(last.reshape(1, 1, -1))[0, -1].float()
+    model_logits = out.logits[0, -1].float()
+    assert torch.allclose(direct, model_logits, atol=1e-3), (
+        "the last hidden state is not the post-norm state; the lens must norm it"
+    )
+
+    twice = head(norm(last.reshape(1, 1, -1)))[0, -1].float()
+    assert not torch.allclose(twice, model_logits, atol=1e-3), (
+        "norming the last hidden state twice made no difference -- the assumption is untested"
+    )
 
 
 def test_kv_cache_grows_by_the_formula(greedy_run):

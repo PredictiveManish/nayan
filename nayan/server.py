@@ -19,13 +19,16 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import secrets
 import time
+import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, StreamingResponse
+from starlette.middleware.base import BaseHTTPMiddleware
 from pydantic import BaseModel, Field
 
 from . import __version__, config as cfg, discovery, downloads, weights as weights_mod
@@ -39,9 +42,61 @@ MAX_TRACES = 200
 
 app = FastAPI(title="nayan", version=__version__,
               description="See every number inside a language model.")
-app.add_middleware(
-    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
-)
+
+# ---------------------------------------------------------------------------
+# Security
+#
+# This server can read local model files and hold cloud API keys, so it is not a
+# public web service. Three things keep it to the machine it runs on:
+#
+#   1. no CORS at all -- the page is served from the same origin, so no other
+#      origin may call the API;
+#   2. a Host-header allowlist, which defeats DNS rebinding (a hostile domain
+#      resolving to 127.0.0.1 would arrive with its own Host);
+#   3. a per-session token, injected into the served page and required on every
+#      /api/* call, so a page you happen to visit cannot drive this one.
+# ---------------------------------------------------------------------------
+SESSION_TOKEN = secrets.token_urlsafe(24)
+app.state.token = SESSION_TOKEN
+
+_TOKEN_HEADER = "x-nayan-token"
+_ENV_NAME = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+
+
+def _allowed_hosts() -> set[str]:
+    hosts = {"localhost", "127.0.0.1", "[::1]", "::1"}
+    extra = os.environ.get("NAYAN_ALLOWED_HOSTS", "")
+    for h in extra.split(","):
+        h = h.strip().lower()
+        if h:
+            hosts.add(h)
+    return hosts
+
+
+class Guard(BaseHTTPMiddleware):
+    """Host check + session token, applied before any route runs."""
+
+    async def dispatch(self, request: Request, call_next):
+        host = request.headers.get("host", "")
+        if host.startswith("["):                      # [::1]:8765
+            hostname = host.split("]")[0] + "]"
+        else:
+            hostname = host.rsplit(":", 1)[0] if ":" in host else host
+        if hostname.lower() not in _allowed_hosts():
+            return JSONResponse({"detail": f"host {hostname!r} is not allowed"}, status_code=421)
+
+        if request.url.path.startswith("/api/"):
+            # header only: a token in the URL ends up in logs and history
+            supplied = request.headers.get(_TOKEN_HEADER, "")
+            if not secrets.compare_digest(supplied, SESSION_TOKEN):
+                return JSONResponse(
+                    {"detail": "missing or wrong session token; reload the dashboard"},
+                    status_code=403,
+                )
+        return await call_next(request)
+
+
+app.add_middleware(Guard)
 
 _CARD_CACHE: dict[str, dict] = {}
 _WEIGHTS: dict[str, "weights_mod.WeightsFile"] = {}
@@ -330,13 +385,61 @@ def providers() -> dict:
 
 @app.post("/api/providers")
 def add_provider(req: ProviderRequest) -> dict:
-    cfg.add_provider(req.name, req.base_url, req.api_key_env)
+    """Register an OpenAI-compatible endpoint.
+
+    Every field here ends up deciding where a secret is sent, so each one is
+    checked: the URL must be plain http(s) with no embedded credentials, the
+    environment variable name must look like one, and an existing provider
+    cannot be quietly re-pointed somewhere else.
+    """
+    url = req.base_url.strip()
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.netloc:
+        raise HTTPException(400, "base_url must be an http:// or https:// address")
+    if parts.username or parts.password:
+        raise HTTPException(400, "base_url must not contain credentials")
+    if req.api_key_env and not _ENV_NAME.match(req.api_key_env):
+        raise HTTPException(400, "api_key_env must look like OPENAI_API_KEY")
+    existing = cfg.provider(req.name)
+    if existing and existing.get("base_url") and existing["base_url"] != url:
+        raise HTTPException(
+            409,
+            f"{req.name} already points at {existing['base_url']}; remove it first "
+            "before pointing it somewhere else",
+        )
+    cfg.add_provider(req.name, url, req.api_key_env)
     return {"providers": cfg.masked_providers()}
 
 
 # ---------------------------------------------------------------------------
 # weights: the numbers inside the file
 # ---------------------------------------------------------------------------
+def _model_roots() -> list[Path]:
+    """Directories a model file may be read from."""
+    # not the whole home directory: only places models actually live
+    roots = [Path.cwd(), discovery.hf_cache_root(), discovery.ollama_root()]
+    for d in discovery.DEFAULT_SCAN_DIRS:
+        roots.append(Path(os.path.expanduser(d)))
+    for d in os.environ.get("NAYAN_ALLOWED_PATHS", "").split(os.pathsep):
+        if d.strip():
+            roots.append(Path(os.path.expanduser(d)))
+    return roots
+
+
+def _within_a_model_dir(path: Path) -> bool:
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return False
+    for root in _model_roots():
+        try:
+            resolved.relative_to(root.resolve())
+            return True
+        except (ValueError, OSError):
+            continue
+    return False
+
+
 def weights_path(model: str) -> str:
     """Resolve a model id to the GGUF file behind it."""
     if model.startswith("gguf:"):
@@ -349,7 +452,10 @@ def weights_path(model: str) -> str:
     else:
         raise HTTPException(400, "weights are readable only for gguf: and ollama: models")
     path = os.path.expandvars(os.path.expanduser(path))
-    if not Path(path).is_file():
+    target = Path(path)
+    if not _within_a_model_dir(target):
+        raise HTTPException(403, "that path is outside the model folders nayan reads")
+    if not target.is_file():
         raise HTTPException(404, f"no such file: {path}")
     return path
 
@@ -437,8 +543,9 @@ def weights_token(model: str, token_id: int = Query(..., ge=0), limit: int = 64)
 # static
 # ---------------------------------------------------------------------------
 @app.get("/")
-def index() -> FileResponse:
-    return FileResponse(WEB_DIR / "index.html")
+def index() -> HTMLResponse:
+    html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("__NAYAN_TOKEN__", SESSION_TOKEN))
 
 
 @app.get("/{path:path}")
