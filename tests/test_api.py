@@ -1,5 +1,6 @@
 """The HTTP surface the dashboard talks to."""
 
+import json
 
 import pytest
 from fastapi.testclient import TestClient

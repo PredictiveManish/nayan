@@ -26,7 +26,7 @@ cli.py (rich)          server.py (FastAPI + SSE)
 
 Everything crosses a single boundary: `Trace`. A backend that can see attention
 fills it in; one that cannot leaves it `None` and says so in `Capabilities`. The
-UI never special-cases a backend — it renders what is present and greys what is
+UI never special-cases a backend - it renders what is present and greys what is
 not.
 
 ## Why the weights view matters
@@ -40,9 +40,9 @@ you can read a 4-bit table from a laptop that could never load the model.
 `gguf.py` is ~700 lines with no dependencies. It buys three things that no API
 gives you:
 
-1. **exact tokenisation offline** — the vocabulary and merge table are in the file;
-2. **exact memory** — the tensor table *is* the byte count;
-3. **speed** — only the header is read, so a 40 GB model costs the same as a
+1. **exact tokenisation offline** - the vocabulary and merge table are in the file;
+2. **exact memory** - the tensor table *is* the byte count;
+3. **speed** - only the header is read, so a 40 GB model costs the same as a
    40 MB one.
 
 ## Streaming
@@ -55,6 +55,6 @@ carries the complete ledger.
 ## Failure behaviour
 
 - Discovery never raises: a corrupt store is an entry in `errors`, not a crash.
-- Backends raise `BackendError` with a message written for a human — what failed,
+- Backends raise `BackendError` with a message written for a human - what failed,
   and the command that fixes it.
 - The API maps those to HTTP 400; the dashboard shows them in a toast.

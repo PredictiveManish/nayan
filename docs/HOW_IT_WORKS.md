@@ -31,8 +31,8 @@ figure comes from.
 A model never sees text. It sees integers, and each integer indexes a row of the
 embedding matrix.
 
-nayan reads the vocabulary out of the model file itself — `tokenizer.ggml.tokens`
-in a GGUF, or `tokenizer.json` in a Hugging Face repo — and rebuilds the exact
+nayan reads the vocabulary out of the model file itself - `tokenizer.ggml.tokens`
+in a GGUF, or `tokenizer.json` in a Hugging Face repo - and rebuilds the exact
 tokenizer, so the ids on screen are the ids the model received.
 
 Two families ship in practice:
@@ -85,7 +85,7 @@ is why the first token is slow and the rest are fast.
 ## 3. Decode
 
 From here on, one token per step. The new token is embedded, pushed through the
-same layers, and the KV cache means the model does not recompute the past — it
+same layers, and the KV cache means the model does not recompute the past - it
 appends one key and one value vector per head, per layer.
 
 That append is the entire cost model of generation:
@@ -98,7 +98,7 @@ A 7B model with 28 layers, 4 KV heads and 128 head-dim in fp16 costs
 **56 KB per token**. At 32k tokens that is 1.79 GB, on top of the weights.
 
 Generation ends when the model emits its end-of-sequence token, or when the
-context window is full — whichever comes first. Both are recorded in the trace as
+context window is full - whichever comes first. Both are recorded in the trace as
 `stop_reason`. Nothing else stops it: the token count is not a budget, it is an
 outcome.
 
@@ -108,7 +108,7 @@ that cache eight times larger for almost no quality gain.
 ## 4. The decision
 
 The final hidden state is multiplied by the unembedding matrix to produce one
-logit per vocabulary entry — 49,152 numbers for the model in the screenshots.
+logit per vocabulary entry - 49,152 numbers for the model in the screenshots.
 
 ```
 probs = softmax(logits / temperature)
@@ -125,7 +125,7 @@ Then the filters, in the order nayan shows them:
 | sample | draws once from what is left | the actual randomness |
 
 nayan records the counts at each stage, the mass that survived, the entropy,
-and the exact random number drawn — so a run with a fixed seed is reproducible
+and the exact random number drawn - so a run with a fixed seed is reproducible
 down to the token.
 
 Temperature 0 is not "the model is certain": the probability of the chosen token
@@ -142,7 +142,7 @@ lens(layer_i) = softmax(lm_head(final_norm(h_i)))
 
 At the last layer this is algebraically identical to the model's real output, and
 `tests/test_deep.py::test_logit_lens_reproduces_the_model_at_the_last_layer`
-asserts it. Earlier layers are an approximation — but a revealing one: you can
+asserts it. Earlier layers are an approximation - but a revealing one: you can
 watch a fact appear at layer 12, get overwritten at layer 20, and come back at
 layer 27.
 
@@ -158,5 +158,5 @@ Four pools, and only one of them grows while you type:
 | overhead | runtime, graph buffers, allocator | roughly fixed |
 
 nayan measures the weights from live tensors in the deep backend, and computes
-the cache from the architecture in every backend — then shows the formula with
+the cache from the architecture in every backend - then shows the formula with
 your model's numbers in it, so you can check the arithmetic yourself.

@@ -32,7 +32,7 @@ first run, or it will pick up anything you already have in Ollama.
 
 ```bash
 pip install nayan
-nayan serve
+nayan watch
 ```
 
 Or from a clone, with the full layer view:
@@ -40,12 +40,9 @@ Or from a clone, with the full layer view:
 ```bash
 git clone https://github.com/predictivemanish/nayan
 cd nayan
-./start-nayan.sh        # macOS/Linux
-start-nayan.bat         # Windows
+pip install -e '.[deep]'
+nayan watch
 ```
-
-Those two scripts do the same as route 1 by hand: make a virtual environment,
-install into it, and open the browser. Double-click them.
 
 **Python 3.10 or newer.** On Windows, tick *Add Python to PATH* when installing.
 
@@ -70,7 +67,7 @@ git clone https://github.com/predictivemanish/nayan
 cd nayan
 pip install -e '.[deep,dev]'
 pytest -q
-nayan serve
+nayan watch
 ```
 
 ---
@@ -98,8 +95,8 @@ Then `nayan scan` lists everything it can find.
 
 | what you see | what it means |
 |---|---|
-| `No module named 'nayan'` | the install did not complete — run the launcher again, or `pip install -e .` in the project folder |
+| `No module named 'nayan'` | the install did not complete - run the launcher again, or `pip install -e .` in the project folder |
 | `No Ollama server answered` | start Ollama (`ollama serve`) or pick a `hf:` model instead |
 | `No API key for …` | that cloud provider needs its environment variable set |
 | the page is blank | open `http://127.0.0.1:8765` directly; check the terminal for a traceback |
-| `nayan` is not recognised (Windows) | Python was installed without *Add to PATH* — reinstall Python and tick the box |
+| `nayan` is not recognised (Windows) | Python was installed without *Add to PATH* - reinstall Python and tick the box |

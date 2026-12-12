@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nayan"
-version = "1.0.3"
+version = "1.1.1"
 description = "See every number inside a language model: tokens, attention, logit lens, KV cache and the exact decision behind each word."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -34,7 +34,7 @@ dependencies = [
 
 [project.optional-dependencies]
 deep = ["torch>=2.2", "transformers>=4.40", "safetensors>=0.4"]
-dev = ["pytest>=8.0", "ruff>=0.4", "gguf>=0.10"]
+dev = ["pytest>=8.0", "ruff>=0.4", "gguf>=0.10", "numpy>=1.24"]
 
 [project.scripts]
 nayan = "nayan.cli:main"

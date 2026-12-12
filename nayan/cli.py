@@ -4,7 +4,7 @@
     nayan tokenize llama3.2 "hi"     how does this model see text?
     nayan memory llama3.2            where do the bytes go?
     nayan run llama3.2 "why sky?"    one inference, every step explained
-    nayan serve                      open the dashboard
+    nayan watch                      open the dashboard
 """
 
 from __future__ import annotations
@@ -461,10 +461,10 @@ def providers_add(
 
 
 # ---------------------------------------------------------------------------
-# serve
+# watch
 # ---------------------------------------------------------------------------
 @app.command()
-def serve(
+def watch(
     host: str = typer.Option("127.0.0.1", help="bind address"),
     port: int = typer.Option(8765, help="port"),
     open_browser: bool = typer.Option(True, "--open/--no-open"),
@@ -472,6 +472,10 @@ def serve(
     """Start the dashboard."""
     from .server import main
     main(host=host, port=port, open_browser=open_browser)
+
+
+# the old name still works, quietly, so nothing already typed breaks
+app.command(name="serve", hidden=True)(watch)
 
 
 @app.command()

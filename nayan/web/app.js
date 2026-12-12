@@ -1,4 +1,4 @@
-/* nayan dashboard — no framework, no build step, no network.
+/* nayan dashboard - no framework, no build step, no network.
    Every number on screen comes from the local API. */
 
 const state = {
@@ -41,7 +41,7 @@ const fmtCount = (n) => {
   if (n >= 1e3) return (n / 1e3).toFixed(1) + "K";
   return String(n);
 };
-const fmtPct = (p) => (p === null || p === undefined) ? "—" : (p * 100).toFixed(1) + "%";
+const fmtPct = (p) => (p === null || p === undefined) ? "-" : (p * 100).toFixed(1) + "%";
 // Every model-derived string that reaches innerHTML goes through this.
 // Quotes are escaped too, so it is safe inside an attribute as well as in text.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => (
@@ -211,7 +211,7 @@ function renderStrip(m) {
     ["vocab", (c.vocab_size ?? m.vocab_size) ? (c.vocab_size ?? m.vocab_size).toLocaleString() : "?"],
     ["context", (c.context_length ?? m.context_length) ? (c.context_length ?? m.context_length).toLocaleString() : "?"],
     ["weights", fmtBytes(m.size_bytes)],
-    ["quant", c.quant_mix ? Object.keys(c.quant_mix).slice(0, 2).join(" ") : (c.dtype || m.quant || "—")],
+    ["quant", c.quant_mix ? Object.keys(c.quant_mix).slice(0, 2).join(" ") : (c.dtype || m.quant || "-")],
   ];
   for (const [k, v] of items) {
     const d = el("div", "kv");
@@ -351,7 +351,7 @@ function renderView() {
 
 function needTrace(view, what) {
   const p = el("div", "panel");
-  p.innerHTML = "<h3>" + esc(what) + "</h3><div class='note'>Run a prompt first — this view is built from a real inference pass.</div>";
+  p.innerHTML = "<h3>" + esc(what) + "</h3><div class='note'>Run a prompt first - this view is built from a real inference pass.</div>";
   view.appendChild(p);
 }
 
@@ -365,17 +365,17 @@ function viewOverview(view, tr) {
   const arch = el("div", "panel");
   arch.innerHTML = "<h3>What this model is</h3>";
   const rows = [
-    ["architecture", card.architecture || "—"],
-    ["layers", card.n_layers ?? "—"],
-    ["hidden size", card.hidden_size ?? "—"],
-    ["attention heads", card.n_heads ?? "—"],
-    ["kv heads", card.n_kv_heads ?? "—"],
-    ["head dim", card.head_dim ?? "—"],
-    ["feed-forward", card.ffn_size ?? "—"],
-    ["vocab", card.vocab_size ? card.vocab_size.toLocaleString() : "—"],
-    ["context", card.context_length ? card.context_length.toLocaleString() + " tokens" : "—"],
-    ["parameters", card.params ? (card.params / 1e9).toFixed(2) + "B" : "—"],
-    ["bits / weight", card.bits_per_weight ?? "—"],
+    ["architecture", card.architecture || "-"],
+    ["layers", card.n_layers ?? "-"],
+    ["hidden size", card.hidden_size ?? "-"],
+    ["attention heads", card.n_heads ?? "-"],
+    ["kv heads", card.n_kv_heads ?? "-"],
+    ["head dim", card.head_dim ?? "-"],
+    ["feed-forward", card.ffn_size ?? "-"],
+    ["vocab", card.vocab_size ? card.vocab_size.toLocaleString() : "-"],
+    ["context", card.context_length ? card.context_length.toLocaleString() + " tokens" : "-"],
+    ["parameters", card.params ? (card.params / 1e9).toFixed(2) + "B" : "-"],
+    ["bits / weight", card.bits_per_weight ?? "-"],
   ];
   const t = el("table", "data");
   for (const [k, v] of rows) {
@@ -538,7 +538,7 @@ async function downloadTwin(id, btn) {
         btn.textContent = "opening…";
         await loadModels();
         await selectModel(id);
-        toast("downloaded — open the Layers tab");
+        toast("downloaded - open the Layers tab");
       } else {
         btn.disabled = false;
         btn.textContent = "Download & open";
@@ -555,17 +555,17 @@ async function downloadTwin(id, btn) {
 
 /* ---- glossary: plain words for the machinery ---- */
 const GLOSSARY = [
-  ["token", "A chunk of text the model treats as one unit — a word, part of a word, or a single character. 'France' is one token; 'unbelievable' might be three."],
+  ["token", "A chunk of text the model treats as one unit - a word, part of a word, or a single character. 'France' is one token; 'unbelievable' might be three."],
   ["tokenizer", "The rulebook that cuts text into tokens and gives each one an id. It is fixed before training and never changes."],
   ["embedding", "The row of numbers a token becomes on the way in. 'cat' might be 576 numbers. Similar meanings end up with similar numbers."],
-  ["unembedding / lm_head", "The last table. It scores every token in the vocabulary against the model's final state — one number per possible next token."],
+  ["unembedding / lm_head", "The last table. It scores every token in the vocabulary against the model's final state - one number per possible next token."],
   ["logit", "A raw score, before probabilities. Bigger means more likely, but they are not percentages until softmax runs."],
   ["softmax", "Turns a list of scores into probabilities that sum to 100%. It exaggerates differences: a slightly bigger score becomes a much bigger share."],
   ["temperature", "How much the model is allowed to gamble. 0 = always pick the top token. 1 = its natural distribution. 2 = chaotic."],
   ["top-k", "Keep only the k most likely tokens, throw the rest away, then renormalise. A hard cut."],
   ["top-p (nucleus)", "Keep the smallest set of tokens whose probabilities add up to p. Adapts to how confident the model is."],
   ["attention", "How each token looks back at earlier tokens and decides which ones matter. Every head keeps a weight for every earlier position."],
-  ["attention head", "One independent way of looking. A model runs several in parallel per layer — 9 heads means 9 different views of the same sentence."],
+  ["attention head", "One independent way of looking. A model runs several in parallel per layer - 9 heads means 9 different views of the same sentence."],
   ["layer / block", "One repeating unit of the network: attention, then a small feed-forward network. Stack 30 of them and you have a 30-layer model."],
   ["residual stream", "The running total that flows through the layers. Each block reads it, changes it a little, and adds the change back."],
   ["logit lens", "A trick: take a middle layer's output and push it through the model's own last table, to see what it would have said at that point."],
@@ -575,7 +575,7 @@ const GLOSSARY = [
   ["context window", "The maximum number of tokens the model can hold at once. Past it, there is no position left to put a token in."],
   ["quantisation", "Storing weights as 4-bit codes instead of 16-bit numbers, to make the file smaller. Cheaper, slightly less exact."],
   ["entropy", "How undecided the model is, in bits. 0 means certain; 5 bits means it is torn between many options."],
-  ["greedy", "Always take the single most likely token. Deterministic — the same prompt always gives the same answer."],
+  ["greedy", "Always take the single most likely token. Deterministic - the same prompt always gives the same answer."],
   ["seed", "A number that makes the randomness repeatable. Same seed, same prompt, same output."],
 ];
 
@@ -632,10 +632,10 @@ function onboardingCard() {
   // 3. where to look
   const s3 = el("div", "ostep");
   s3.innerHTML = "<span class='onum'>3</span><div><b>Then look around</b><span>" +
-    "<b>Live</b> — the five boxes, one token at a time. " +
-    "<b>Layers</b> — what each block wanted to say. " +
-    "<b>Attention</b> — what it looked at. " +
-    "<b>Weights</b> — the numbers in the file itself.</span></div>";
+    "<b>Live</b> - the five boxes, one token at a time. " +
+    "<b>Layers</b> - what each block wanted to say. " +
+    "<b>Attention</b> - what it looked at. " +
+    "<b>Weights</b> - the numbers in the file itself.</span></div>";
   steps.appendChild(s3);
   p.appendChild(steps);
 
@@ -670,7 +670,7 @@ const EXPERIMENTS = [
     what: "Greedy decoding. See where in the network the answer appears.",
     prompt: "The capital of France is", temp: 0, tokens: "", tab: "layers" },
   { id: "random", title: "Feel the randomness",
-    what: "Temperature 1.2. Run it twice — the answer changes.",
+    what: "Temperature 1.2. Run it twice - the answer changes.",
     prompt: "Write the first line of a story about a robot.", temp: 1.2, tokens: "", tab: "decision" },
   { id: "babble", title: "Make it babble",
     what: "Temperature 2. Every step becomes a gamble.",
@@ -699,7 +699,7 @@ async function runExperiment(x) {
   $("#prompt").value = x.prompt;
   $("#p-tokens").value = x.tokens;
   $("#p-temp").value = String(x.temp);
-  if (!canRun()) { toast("pick a model first — the list is on the left"); return; }
+  if (!canRun()) { toast("pick a model first - the list is on the left"); return; }
   state.afterRunTab = x.tab;
   await runPrompt();
 }
@@ -838,7 +838,7 @@ function viewLive(view, tr) {
   const b2 = el("div", "pbox");
   b2.innerHTML = "<div class='pbox-h'>2 · tokens</div>";
   const b2body = el("div", "pbox-body");
-  const bigN = el("div", "bignum", nPrompt ? nPrompt.toLocaleString() : "—");
+  const bigN = el("div", "bignum", nPrompt ? nPrompt.toLocaleString() : "-");
   b2body.appendChild(bigN);
   const dots = el("div", "dots");
   const show = Math.min(nPrompt || (tokens ? tokens.length : 0), 64);
@@ -899,7 +899,7 @@ function viewLive(view, tr) {
   legend.innerHTML = "<h3>What each of the five boxes does</h3><ol>" +
     "<li>Your sentence is cut into tokens: words and pieces of words.</li>" +
     "<li>Each token is swapped for its row of numbers from the embedding table.</li>" +
-    "<li>Those numbers pass through every block, one after another — that is the model's whole job.</li>" +
+    "<li>Those numbers pass through every block, one after another - that is the model's whole job.</li>" +
     "<li>The last table scores every token in the vocabulary. These are the top few.</li>" +
     "<li>One is picked and added to the text. Then it runs again for the next token.</li>" +
     "</ol>";
@@ -917,11 +917,11 @@ function viewLive(view, tr) {
   };
   const stopLabel = { eos: "end token", context: "context full", max_tokens: "your cap", cancelled: "stopped by you" };
   add(String(steps.length), "loops", "one per generated token");
-  add(stopLabel[t.stop_reason] || "—", "stopped because", "");
-  add(t.decode_tokens_per_sec ? t.decode_tokens_per_sec.toFixed(1) : "—", "tokens / second", "measured");
+  add(stopLabel[t.stop_reason] || "-", "stopped because", "");
+  add(t.decode_tokens_per_sec ? t.decode_tokens_per_sec.toFixed(1) : "-", "tokens / second", "measured");
   add(String(nPrompt), "tokens in the prompt", "");
-  add(t.prefill_ms ? (t.prefill_ms / 1000).toFixed(2) + " s" : "—", "prefill", "the prompt, once");
-  add(t.total_ms ? (t.total_ms / 1000).toFixed(2) + " s" : "—", "total", "measured");
+  add(t.prefill_ms ? (t.prefill_ms / 1000).toFixed(2) + " s" : "-", "prefill", "the prompt, once");
+  add(t.total_ms ? (t.total_ms / 1000).toFixed(2) + " s" : "-", "total", "measured");
   view.appendChild(stats);
 
   paintLive();
@@ -1019,7 +1019,7 @@ async function viewTokens(view, tr) {
     if ((state.tokMode || "mine") === "mine") {
       head.appendChild(el("div", "note",
         "This is your sentence on its own. The model actually received the full prompt with the " +
-        "chat template around it — switch to \"what the model received\" to see all " +
+        "chat template around it - switch to \"what the model received\" to see all " +
         tokens.length + " tokens, including the " +
         (tokens.filter(t => t.special).length) + " special ones."));
     }
@@ -1060,7 +1060,7 @@ async function viewTokens(view, tr) {
   head.appendChild(bar);
   head.appendChild(el("div", "note",
     "Each box is one token: the id the model sees on top, the exact text below. " +
-    "The colour marks its kind — a leading space is part of the token, which is why " +
+    "The colour marks its kind - a leading space is part of the token, which is why " +
     "\" France\" and \"France\" are different ids."));
   view.appendChild(head);
 
@@ -1123,7 +1123,7 @@ async function viewTokens(view, tr) {
 /* ---- attention ---- */
 function viewAttention(view, tr) {
   if (!tr || !tr.prefill || !tr.prefill.attention) {
-    emptyPanel(view, "Attention — what each token looked at",
+    emptyPanel(view, "Attention - what each token looked at",
       "Every head keeps a weight for every earlier token: that is the matrix below. It lives " +
       "inside the model's tensors, so it is only readable when nayan has loaded the weights.",
       { needDeep: true, offerRun: isDeepModel() });
@@ -1165,7 +1165,7 @@ function viewAttention(view, tr) {
   // heatmap
   const sel = Math.min(state.selLayer, attn.rows.length - 1);
   const panel = el("div", "panel");
-  panel.innerHTML = "<h3>Layer " + sel + " — one row per head <span class='sub'>hover a cell</span></h3>";
+  panel.innerHTML = "<h3>Layer " + sel + " - one row per head <span class='sub'>hover a cell</span></h3>";
   const modeBar = el("div", "wbar");
   for (const [mode, label] of [["head", "scale each head to its own max"],
                                ["absolute", "absolute weights (0 to 1)"]]) {
@@ -1262,7 +1262,7 @@ function hideTip() { $("#tip").hidden = true; }
 function viewLayers(view, tr) {
   const layers = tr && tr.prefill ? tr.prefill.layers : null;
   if (!layers || !layers.length) {
-    emptyPanel(view, "Layers — the logit lens",
+    emptyPanel(view, "Layers - the logit lens",
       "Each row takes a block's output, applies the model's own final norm and unembedding, " +
       "and reads what it would have predicted. That needs the weights, so it needs a model " +
       "loaded from them.",
@@ -1292,7 +1292,7 @@ function viewLayers(view, tr) {
   if (firstTop >= 0) bits.push("becomes the top choice at layer <b>" + firstTop + "</b>");
   if (firstSure >= 0) bits.push("is more likely than everything else from layer <b>" + firstSure + "</b>");
   finding.innerHTML = bits.length
-    ? bits.join(" · ") + " <span class='dim'>— of " + layers.length + " layers</span>"
+    ? bits.join(" · ") + " <span class='dim'>- of " + layers.length + " layers</span>"
     : "The final choice never becomes the top prediction in the layers below the output.";
   p.appendChild(finding);
 
@@ -1300,7 +1300,7 @@ function viewLayers(view, tr) {
   p.appendChild(probChart(conf, series, layers, finalText, firstTop, final));
   const legend = el("div", "note");
   legend.innerHTML =
-    "The <b>upper curve</b> is how confident each layer is about its own top prediction — the model " +
+    "The <b>upper curve</b> is how confident each layer is about its own top prediction - the model " +
     "sharpening as it goes. The <b>second curve</b> is the probability it gave the token it finally " +
     "emitted, drawn only where that token is in the layer's top 5; a gap means that layer had not " +
     "thought of it yet.";
@@ -1323,11 +1323,11 @@ function viewLayers(view, tr) {
     const isFinal = top && top.id === finalId;
     const r = el("tr", isFinal ? "hit" : "");
     r.appendChild(el("td", "num", String(L.layer)));
-    r.appendChild(el("td", "num", L.hidden_norm ? L.hidden_norm.toFixed(1) : "—"));
-    r.appendChild(el("td", "num", L.hidden_delta ? L.hidden_delta.toFixed(1) : "—"));
-    r.appendChild(el("td", "num", L.attn_entropy_bits ? L.attn_entropy_bits.toFixed(2) : "—"));
+    r.appendChild(el("td", "num", L.hidden_norm ? L.hidden_norm.toFixed(1) : "-"));
+    r.appendChild(el("td", "num", L.hidden_delta ? L.hidden_delta.toFixed(1) : "-"));
+    r.appendChild(el("td", "num", L.attn_entropy_bits ? L.attn_entropy_bits.toFixed(2) : "-"));
     const say = el("td", "say");
-    const txt = el("span", "say-t", top ? JSON.stringify(top.text) : "—");
+    const txt = el("span", "say-t", top ? JSON.stringify(top.text) : "-");
     say.appendChild(txt);
     if (top) {
       const bar = el("span", "say-bar");
@@ -1338,7 +1338,7 @@ function viewLayers(view, tr) {
       say.appendChild(bar);
     }
     r.appendChild(say);
-    const pd = el("td", "num", top ? fmtPct(top.prob) : "—");
+    const pd = el("td", "num", top ? fmtPct(top.prob) : "-");
     if (isFinal) pd.style.color = "var(--green)";
     r.appendChild(pd);
     table.appendChild(r);
@@ -1470,7 +1470,7 @@ function viewWeights(view) {
     const p = el("div", "panel");
     p.innerHTML = "<h3>The numbers inside the file</h3>" +
       "<div class='note'>This view opens a GGUF file and decodes its weights. It works for " +
-      "<code>gguf:</code> and <code>ollama:</code> models — a Hugging Face repo or a cloud " +
+      "<code>gguf:</code> and <code>ollama:</code> models - a Hugging Face repo or a cloud " +
       "endpoint keeps its weights somewhere nayan cannot read.</div>";
     view.appendChild(p);
     return;
@@ -1777,7 +1777,7 @@ function viewDecision(view, tr) {
 
   // the model is a next-token predictor; make that a game
   const game = el("div", "panel game");
-  game.innerHTML = "<h3>Guess the next token <span class='sub'>the model chose one of these five — " +
+  game.innerHTML = "<h3>Guess the next token <span class='sub'>the model chose one of these five - " +
     "can you pick the same one?</span></h3>";
   if (!G.options.length || G.step !== sel) {
     const start = el("button", "btn btn-primary btn-sm", "Play on step " + sel);
@@ -1805,7 +1805,7 @@ function viewDecision(view, tr) {
       const hit = G.options[G.picked] && G.options[G.picked].chosen;
       verdict.className = "verdict " + (hit ? "good" : "bad");
       verdict.textContent = hit
-        ? "Right — that was the model's choice. It gave it " + fmtPct(G.options[G.picked].prob) + "."
+        ? "Right - that was the model's choice. It gave it " + fmtPct(G.options[G.picked].prob) + "."
         : "It picked " + JSON.stringify(G.options.find(o => o.chosen).text) +
           " at " + fmtPct(G.options.find(o => o.chosen).prob) + ".";
       game.appendChild(verdict);
@@ -1874,7 +1874,7 @@ function viewDecision(view, tr) {
     const w = Math.max(4, 100 * Math.log10(Math.max(count, 1) + 1) / Math.log10(fmax + 1));
     row.innerHTML = "<span class='flabel'>" + esc(label) + "</span>" +
       "<span class='fbar' style='width:" + w + "%'></span>" +
-      "<span class='fcount'>" + (count ? count.toLocaleString() : "—") + "</span>" +
+      "<span class='fcount'>" + (count ? count.toLocaleString() : "-") + "</span>" +
       "<span class='fwhy dim'>" + esc(why) + "</span>";
     funnel.appendChild(row);
   }
@@ -1887,7 +1887,7 @@ function viewDecision(view, tr) {
     c.appendChild(el("span", "v", v));
     facts.appendChild(c);
   };
-  add("temperature", String(sm.temperature ?? "—"));
+  add("temperature", String(sm.temperature ?? "-"));
   add("top-k", String(sm.top_k ?? 0) === "0" ? "off" : String(sm.top_k));
   add("top-p", String(sm.top_p ?? 1));
   if (sm.rng_draw !== undefined && sm.rng_draw !== null) add("rng draw", sm.rng_draw.toFixed(4));
@@ -2037,7 +2037,7 @@ async function renderMemoryEstimate(view, card) {
       ["kv cache", fmtBytes(mem.kv_bytes)],
       ["total", fmtBytes(mem.total_bytes)],
       ["per extra token", fmtBytes(mem.kv_bytes_per_token)],
-      ["kv cache at full context", (mem.human && mem.human.kv_at_ctx) || "—"],
+      ["kv cache at full context", (mem.human && mem.human.kv_at_ctx) || "-"],
     ]) {
       const r = el("tr");
       r.appendChild(el("td", "", k));

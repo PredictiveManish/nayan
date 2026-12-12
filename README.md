@@ -2,127 +2,207 @@
 
 **See every number inside a language model.**
 
-You can download a model, run it, and get text back. That is a black box with a
+You can pull a model, run it, and get text back. That is a black box with a
 prompt on one side and a sentence on the other.
 
-nayan opens the box. It takes a model you already have — an Ollama model, a
-Hugging Face download, a loose `.gguf`, or a hosted API — and shows you the whole
-pipeline as numbers: the tokens it actually received, the attention it paid to
-each of them, what every layer wanted to say next, the exact probability of every
-candidate token, the token it chose, and how many bytes of memory each step cost.
+Nayan opens the box. Point it at a model you already have - an Ollama pull, a
+Hugging Face download, a loose `.gguf`, or a hosted API - and watch one prompt
+travel through it: the tokens it actually received, the attention it paid, what
+every block wanted to say next, the exact probability of each candidate, the
+token it chose, and the bytes it spent doing it.
 
-![overview](docs/screenshots/01-overview.png)
+It runs entirely on your machine. No account, no telemetry, no network calls you
+did not ask for.
+
+![the five boxes](docs/screenshots/02-live.png)
 
 ## What it answers
 
-- **How did my sentence become tokens?** Exact ids, pieces and raw bytes, from the
-  model's own vocabulary — not an estimate.
-- **What did it look at?** Per-layer, per-head attention weights, with the peak
-  edge and the entropy of every head.
-- **What did each layer think?** The logit lens: every block's output pushed
-  through the final norm and the unembedding, so you can watch the answer form,
-  wobble, and settle.
-- **Why this word?** The full decision: 49,152 candidates → top-k → top-p → the
-  RNG draw → the chosen token, with the probability of every runner-up.
-- **Where did my RAM go?** Weights, KV cache, activations and overhead, separated
-  and measured, with the KV-cache arithmetic spelled out for your model.
-- **Is it prefill or decode?** The two phases timed separately, because they cost
-  very different things.
-- **What is it made of?** Open the file itself: the map of its tables, the real
-  numbers in each one, and the 4-bit codes the file actually stores.
-
-## Three lenses, honestly labelled
-
-Not every model source can show you the same things. nayan never fakes a
-panel: each run carries a `capabilities` block and the UI greys out what the
-backend genuinely cannot see.
-
-| what you can see | transformers (local weights) | ollama (local server) | cloud (any OpenAI-compatible API) |
-|---|---|---|---|
-| exact token ids | yes | yes (from the GGUF) | top-k only |
-| full logit vector | yes | no | no |
-| attention per head | yes | no | no |
-| residual stream per layer | yes | no | no |
-| logit lens | yes | no | no |
-| KV cache | measured tensors | computed from the architecture | not observable |
-| prefill / decode split | measured | measured by the server | time to first token |
-| weights decoded from the file | via `gguf:` | yes (reads the blob) | no |
-
-The rule: **numbers are measured when they can be, computed when they can be,
-and marked unavailable when they cannot.**
+- **How did my sentence become tokens?** Exact ids, pieces, raw bytes and
+  character offsets, from the model's own vocabulary.
+- **What did it look at?** Per-layer, per-head attention weights, scaled so a
+  head that spreads 0.02 across 35 keys is still visible.
+- **What did each block think?** The logit lens: every block's output pushed
+  through the model's own final norm and unembedding, with the layer where the
+  answer first appears called out.
+- **Why this word?** 49,152 candidates → top-k → top-p → one draw → the winner,
+  with the probability of every runner-up.
+- **Where did my RAM go?** Weights, KV cache, activations and overhead,
+  separated and measured, with the KV-cache arithmetic for *your* model.
+- **What is it made of?** The file itself: the map of its tables and the real
+  numbers in each one, decoded out of the 4-bit codes it actually stores.
 
 ## Install
 
 **No terminal?** Download the binary for your computer from the
-[Releases](../../releases) page and double-click it — Windows, macOS or Linux.
-Full walkthrough in [docs/INSTALL.md](docs/INSTALL.md).
+[Releases](../../releases) page and double-click it - Windows, macOS or Linux.
+Full walkthrough, including the macOS "Open Anyway" step, in
+[docs/INSTALL.md](docs/INSTALL.md).
 
 **One command:**
 
 ```bash
-pip install nayan && nayan serve
+pip install nayan && nayan watch
 ```
 
-**From a clone** (add `[deep]` for the attention and logit-lens views):
+**From a clone** - `[deep]` adds torch and transformers for the attention and
+logit-lens views:
 
 ```bash
 git clone https://github.com/predictivemanish/nayan
 cd nayan
 pip install -e '.[deep]'
-nayan serve            # or double-click start-nayan.sh / start-nayan.bat
+nayan watch
 ```
 
-> **Renamed from glassbox.** The distribution is `nayan`, the command is
-> `nayan`, the import is `nayan`. If you had the old one installed, remove it
-> first — its console script points at a module that no longer exists:
->
-> ```bash
-> pip uninstall -y glassbox-llm
-> pip install -e .
-> ```
->
-> Config and traces moved from `~/.glassbox` to `~/.nayan`, and the environment
-> variables are `NAYAN_*` (`NAYAN_HOME`, `NAYAN_DTYPE`, `NAYAN_THREADS`).
+Python 3.10+. Without `[deep]` you still get tokens, memory, the weights inside
+the file, the decision view and any Ollama model - just not the per-layer panels.
 
-Python 3.10+. The deep lens needs `torch` and `transformers`; everything else
-works without them.
+## First run
 
-## Use it
+Open the dashboard with nothing configured and it walks you through three steps:
+get a model (one click for a 257 MB starter that runs on any laptop), run a
+prompt, then look around. Dismiss it and it stays gone.
 
-```bash
-nayan serve                # dashboard at http://127.0.0.1:8765
-nayan scan                 # what models are on this machine?
-nayan tokenize ollama:llama3.2:3b "The capital of France is"
-nayan memory ollama:llama3.2:3b --tokens 8192
-nayan run hf:HuggingFaceTB/SmolLM2-135M-Instruct "The capital of France is" --layers
-nayan weights ollama:llama3.2:3b --list
-nayan weights ollama:llama3.2:3b -t blk.0.attn_q.weight --codes
-```
+![first run](docs/screenshots/01-first-run.png)
 
-The CLI prints the same ledger the dashboard draws:
+**Six experiments** run themselves, each set up to show one thing:
 
-```
-$ nayan run hf:HuggingFaceTB/SmolLM2-135M-Instruct "The capital of France is" -n 3
+| experiment | what it shows |
+|---|---|
+| Watch a word form | where in the network the answer appears |
+| Feel the randomness | temperature 1.2 - run it twice, get different text |
+| Make it babble | temperature 2.0, every step a gamble |
+| Make it certain | temperature 0.1, almost always the same token |
+| Confuse it | nonsense in, a confident next token out |
+| Watch memory grow | a longer answer, then the KV cache it cost |
 
-model      HuggingFaceTB/SmolLM2-135M-Instruct  [transformers]
-prompt     35 tokens -> 3 generated
-prefill    35 tokens in 1216.2 ms  (28.8 tok/s)
-tokenizer  exact   attention: yes   logit lens: yes
-memory     weights 513.13 MB + kv 1.71 MB = 515.53 MB at 39 tokens
-attention  layer 18 head 8 peaks on position 0 ('<|im_start|>') at 1.00
-  step  0  pos  35  'The'              p=31.1%  (runner-up 'B' 6.7%)
-  step  1  pos  36  ' capital'         p=93.3%  (runner-up ' city' 1.3%)
-  step  2  pos  37  ' of'              p=96.2%  (runner-up ' city' 0.2%)
-```
+**Guess the next token.** The model is a next-token predictor, so play it: five
+candidates, one was actually chosen. Pick, get scored, next round.
+
+![guess the next token](docs/screenshots/11-guess.png)
+
+**A glossary** behind the `?` in the top bar - 22 terms in plain language, from
+*token* to *KV cache*, searchable.
+
+![glossary](docs/screenshots/12-glossary.png)
+
+## The nine views
+
+**Live** - the whole pipeline as five boxes: your text, its tokens, the blocks
+it passes through, the candidates scored, the one chosen. Play, pause, step, or
+scrub; the block stack animates a sweep down the layers on each token. A
+loop-back arrow shows the run starting again with one more token.
+
+**Overview** - architecture, parameters, quantisation, and an honest capability
+matrix for the current lens.
+
+![overview](docs/screenshots/03-overview.png)
+
+**Tokens** - every token as a chip or a table, with id, piece, bytes, hex and
+offset. A switch shows either *your text* or *what the model actually received*:
+with a chat template your 5 tokens become 43, and hiding that is misleading.
+
+![tokens](docs/screenshots/04-tokens.png)
+
+**Attention** - pick a layer, one row per head over the key positions. Each head
+is scaled to its own maximum by default, because raw attention weights are tiny;
+an *absolute* toggle keeps the real 0–1 numbers when you want to compare heads.
+
+![attention](docs/screenshots/05-attention.png)
+
+**Layers** - the logit lens, led by a finding: *"The" first appears at layer 29 ·
+becomes the top choice at layer 29*. Two curves show the model sharpening and
+the moment the answer it finally emitted enters the picture.
+
+![layers](docs/screenshots/06-layers.png)
+
+**Weights** - the file itself, opened. Way in, every block drawn as *steady the
+numbers → tables that run at the same time → the one that follows*, way out.
+Click any table to read a real window of it, with a toggle for the raw codes.
+
+![weights](docs/screenshots/07-weights.png)
+
+The same table as the file really stores it - each weight one of 16 levels plus
+a scale for every 32 numbers:
+
+![weights as codes](docs/screenshots/08-weights-codes.png)
+
+Decoders are cross-checked bit-for-bit against `gguf.quants.dequantize` for all
+thirteen types: F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K,
+Q5_K, Q6_K.
+
+**Decision** - the output as a strip you click through. For each token: the
+candidates with bars, the funnel from the whole vocabulary to one token, the RNG
+draw, entropy, KV-cache size and latency - plus a confidence curve across the
+run, so you can see where it hesitated.
+
+![decision](docs/screenshots/09-decision.png)
+
+**Memory** - the four pools, the KV-cache formula with your model's numbers
+substituted, and a per-layer breakdown.
+
+![memory](docs/screenshots/10-memory.png)
+
+**Ledger** - the raw trace as JSON. Every run is saved to `~/.nayan/traces/`.
+
+## Themes
+
+Two palettes, same structure. The toggle is in the top bar and the choice is
+remembered.
+
+![light theme](docs/screenshots/13-light.png)
+
+## What it costs to run
+
+Measured on a 2-core CPU machine, watching a 135M model:
+
+| state | memory |
+|---|---|
+| dashboard + API, idle | **38 MB** |
+| after a deep run (weights loaded) | 873 MB |
+| three minutes after that run | **286 MB** - the model is released, not held |
+
+| install | size |
+|---|---|
+| `pip install nayan` | **68 MB** |
+| `+ [deep]` | ~900 MB (torch) |
+| nayan's own code | **396 KB** |
+
+A model nobody has touched for three minutes is dropped and its memory handed
+back to the operating system (`NAYAN_MODEL_IDLE_SECONDS`), so opening a model
+here does not mean holding a second copy while Ollama runs the same one. Watching
+an Ollama model costs about 40 MB, because it is an HTTP client.
+
+The full measurements, the design decisions behind them, and what ships in v1
+are in [docs/LAUNCH_PLAN.md](docs/LAUNCH_PLAN.md).
+
+## Three lenses, honestly labelled
+
+Not every source can show the same things. Each run carries a `capabilities`
+block, and the UI greys out what a backend genuinely cannot see rather than
+drawing an empty panel.
+
+| what you can see | transformers (local weights) | ollama | cloud (OpenAI-compatible) | gguf (offline) |
+|---|---|---|---|---|
+| exact token ids | yes | yes (from the GGUF) | top-k only | yes |
+| full logit vector | yes | no | no | no |
+| attention per head | yes | no | no | no |
+| residual stream | yes | no | no | no |
+| logit lens | yes | no | no | no |
+| KV cache | measured tensors | computed | not observable | computed |
+| weights decoded from the file | via `gguf:` | yes | no | yes |
+| prefill / decode split | measured | measured | time to first token | - |
+| can generate | yes | yes | yes | no |
+
+**Numbers are measured when they can be, computed when they can be, and marked
+unavailable when they cannot.**
 
 ## Where it finds models
 
-nayan looks everywhere people actually keep them, and you do not have to tell
-it anything:
-
 | source | how it is found |
 |---|---|
-| Ollama | reads `~/.ollama/models/manifests` directly — works even when the server is down |
+| Ollama | reads `~/.ollama/models/manifests` directly - works with the server off |
 | Hugging Face | reads the Hub cache (`HF_HOME`, `XDG_CACHE_HOME`, `~/.cache/huggingface`) |
 | loose GGUF | scans `~/models`, LM Studio folders, `~/llama.cpp/models`, `~/Downloads` |
 | running servers | probes Ollama, LM Studio, vLLM and llama.cpp on their usual ports |
@@ -137,99 +217,76 @@ nayan providers add groq https://api.groq.com/openai/v1 GROQ_API_KEY
 
 Keys are read from environment variables and never written to disk.
 
-## First run
+## It runs until the model stops
 
-Open the dashboard with nothing configured and it walks you through three steps:
-get a model (one click for a 257 MB starter that runs on any laptop), run a
-prompt, then look around. Dismiss it and it stays gone.
+There is no token cap by default. Generation ends when the model emits its end
+token, or when the context window is full, and the trace records which:
 
-![first run](docs/screenshots/10-first-run.png)
-
-**Six experiments** run themselves, each set up to show one thing:
-
-| experiment | what it shows |
+| stop reason | what it means |
 |---|---|
-| Watch a word form | where in the network the answer appears |
-| Feel the randomness | temperature 1.2 — run it twice, get different text |
-| Make it babble | temperature 2.0, every step a gamble |
-| Make it certain | temperature 0.1, almost always the same token |
-| Confuse it | nonsense in, a confident next token out |
-| Watch memory grow | a longer answer, then the KV cache it cost |
+| `end token` | the model chose to finish |
+| `context full` | prompt + generated reached the window |
+| `your cap` | you set a limit |
+| `stopped by you` | you pressed Stop |
 
-**Guess the next token.** The model is a next-token predictor, so play it: five
-candidates, one was actually chosen. Pick, get scored, next round. It teaches
-what a "decision" is faster than any paragraph.
+Set a ceiling when you want one - `-n 200` on the CLI, or a number in the
+*max tokens* box (blank means *auto*).
 
-![guess](docs/screenshots/11-guess.png)
+## The command line
 
-**A glossary** behind the `?` in the top bar — 22 terms in plain language, from
-*token* to *KV cache*, searchable.
+```
+nayan scan                 what models are on this machine?
+nayan tokenize             how does this model see my text?
+nayan memory               where do the bytes go, at any context length?
+nayan run                  one inference, every decision explained
+nayan weights              the numbers inside the file
+nayan download             pull from the Hub or Ollama
+nayan search               find a model on the Hub
+nayan providers            cloud endpoints
+nayan watch                the dashboard
+nayan backends             which lenses are usable right now
+nayan capabilities         what each backend can and cannot see
+```
 
-![glossary](docs/screenshots/12-glossary.png)
+```
+$ nayan run hf:HuggingFaceTB/SmolLM2-135M-Instruct "The capital of France is"
 
-## The eight views
+model      HuggingFaceTB/SmolLM2-135M-Instruct  [transformers]
+prompt     35 tokens -> 8 generated
+prefill    35 tokens in 1278.9 ms  (27.4 tok/s)
+tokenizer  exact   attention: yes   logit lens: yes
+stopped    the model emitted its end token
+memory     weights 513 MB + kv 1.89 MB = 516 MB at 43 tokens
+attention  layer 18 head 8 peaks on position 0 ('<|im_start|>') at 1.00
+  step  0  pos  35  'The'              p=31.1%  (runner-up 'B' 6.7%)
+  step  1  pos  36  ' capital'         p=93.3%  (runner-up ' city' 1.3%)
+  step  2  pos  37  ' of'              p=96.2%  (runner-up ' city' 2.6%)
+  step  3  pos  38  ' France'          p=98.8%  (runner-up ' the' 0.5%)
+  step  4  pos  39  ' is'              p=90.5%  (runner-up ',' 7.1%)
+  step  5  pos  40  ' Paris'           p=55.4%  (runner-up ' not' 4.7%)
+  step  6  pos  41  '.'                p=83.7%  (runner-up ',' 14.3%)
+  step  7  pos  42  '<|im_end|>'       p=83.0%  (runner-up ' It' 3.1%)
+```
 
-**Overview** — architecture, parameter count, quantisation, and a capability
-matrix for the current lens.
+## Security
 
-**Tokens** — every token with its id, piece, raw bytes, hex and character
-offset, as chips or as a table. A chat model never sees your sentence alone, so
-a switch shows either *your text* or *what the model actually received* with the
-template around it.
+The server holds API keys and reads files from your disk, so it is locked to the
+machine it runs on:
 
-![tokens](docs/screenshots/02-tokens.png)
+- **no CORS** - the dashboard is same-origin, so no other website can call the API;
+- **Host allowlist** - anything but `localhost` / `127.0.0.1` gets a 421, which
+  stops DNS rebinding;
+- **per-session token** - injected into the page, required on every `/api/*`
+  call, so a page you visit cannot drive this one;
+- **validated providers** - no non-http URLs, no embedded credentials, no
+  silently re-pointing a provider that holds a key;
+- **model paths** stay inside your model folders.
 
-**Attention** — pick a layer, see one row per head over the key positions.
-Hover a cell for the token and weight. The strip above is coloured by attention
-entropy, so you can find the layers that are actually focused.
-
-![attention](docs/screenshots/03-attention.png)
-
-**Layers** — the logit lens, led by a finding: *"The" first appears at layer 29 ·
-becomes the top choice at layer 29*. Two curves show the model sharpening (its
-own confidence per layer) and the moment the answer it finally emitted enters
-the picture. Below that, every layer with a probability bar on its prediction.
-
-![layers](docs/screenshots/04-layers.png)
-
-**Weights** — the file itself, opened. The model as a structure: way in, every
-block drawn as *steady the numbers → tables that run at the same time → the one
-that follows*, then way out. Click any table to read a real window of it,
-decoded out of its quantisation, with a toggle for the raw stored codes.
-
-![weights](docs/screenshots/07-weights.png)
-
-Every number is decoded with llama.cpp's arithmetic, and the decoders are
-cross-checked bit-for-bit against `gguf.quants.dequantize` in the test suite for
-all thirteen types: F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K,
-Q4_K, Q5_K, Q6_K.
-
-![weights codes](docs/screenshots/08-weights-codes.png)
-
-The same table as the file really stores it: each weight is one of 16 levels
-plus a scale for every 32 numbers. That histogram is the shape of a 4-bit model —
-and it is why the same network at Q8 is twice the size for almost the same
-output.
-
-**Decision** — the output as a strip you click through. For each token: the
-candidate list with probability bars, the funnel from the whole vocabulary to
-one token, the RNG draw, entropy, KV-cache size and latency — plus a confidence
-curve across the whole run, so you can see where it hesitated.
-
-![decision](docs/screenshots/05-decision.png)
-
-**Memory** — the four pools, the KV-cache formula with your model's numbers
-substituted, and a per-layer breakdown.
-
-![memory](docs/screenshots/06-memory.png)
-
-**Ledger** — the raw trace as JSON. Every run is saved to `~/.nayan/traces/`
-and can be downloaded and diffed.
+Details, including what is *not* protected, in [SECURITY.md](SECURITY.md).
 
 ## The arithmetic it shows you
 
-The KV cache is the number people get wrong when they plan hardware, and it is
-just multiplication:
+The KV cache is the number people get wrong when they plan hardware:
 
 ```
 bytes = 2 (K and V) x layers x kv_heads x head_dim x bytes_per_element x tokens
@@ -244,93 +301,33 @@ at 32,768 tokens      -> 1.79 GB of KV cache
 ```
 
 That is why context is expensive and weights are not: the weights stay flat, and
-the cache grows by 56 KB every single token you generate. nayan computes this
-from the model's real architecture — from the GGUF tensor table or the loaded
-config — and shows the per-layer split.
-
-## How it works
-
-```
-    model file / server / endpoint
-                │
-      ┌─────────┴──────────┐
-      │   nayan.gguf    │  pure-python GGUF reader: architecture,
-      │                    │  tensor table, and the real tokenizer
-      └─────────┬──────────┘
-                │
-      ┌─────────┴──────────┐
-      │ nayan.backends  │  transformers | ollama | gguf | cloud
-      └─────────┬──────────┘
-                │  one Trace per run
-      ┌─────────┴──────────┐
-      │  nayan.trace    │  tokens, prefill, per-layer snapshots,
-      │                    │  sampling trace, memory, capabilities
-      └─────────┬──────────┘
-                │
-        CLI (rich)  ·  HTTP + SSE  ·  dashboard
-```
-
-The **logit lens** is the piece worth explaining. At every block, nayan takes
-that block's output, applies the model's own final norm and unembedding, and
-reads the top prediction. At the last layer this must reproduce the model's real
-output — and there is a test that asserts exactly that, so the lens cannot drift
-away from the model it claims to explain.
-
-## How far it goes
-
-Generation is bounded by one real thing: the context window. Past it there are no
-positions left to put a token in, so the run stops and says so.
-
-| stop reason | what it means |
-|---|---|
-| `end token` | the model chose to finish |
-| `context full` | prompt + generated reached the window |
-| `your cap` | you set a limit |
-| `stopped by you` | you pressed Stop |
-
-Nothing else is capped. A 171-token story on a 135M model, or 2,000 tokens on a
-7B, both run to the model's own ending.
-
-## Themes
-
-Two palettes, same structure: a dark one for long sessions and a light one for
-screenshots and print. The toggle is in the top bar and the choice is remembered.
-
-![light theme](docs/screenshots/09-light.png)
-
-## Quantisation, in one paragraph
-
-A 4-bit model is not a smaller model — it is the same network with every weight
-stored as one of 16 levels plus a scale factor per group of 32. Reading a weight
-means unpacking its code and multiplying by the scale, which is what nayan
-does when you open a table, and what the model does for every weight on every
-token. The Weights view lets you see both halves of that: the codes the file
-keeps and the floats they become.
+the cache grows by 56 KB every token you generate.
 
 ## What it cannot do
 
 - **Ollama cannot show attention.** The model runs in a child process behind an
-  HTTP API. nayan reads the GGUF on disk for the exact tokenizer and exact
-  memory numbers, and labels everything else as unavailable rather than guessing.
-- **Cloud endpoints cannot show anything internal.** You get probabilities and
-  timing. That is the honest ceiling.
-- **A bare `.gguf` cannot generate.** You can tokenise it and measure it offline,
-  but running it needs Ollama or a llama.cpp server.
-- **The logit lens is an approximation** for intermediate layers. It is not a
-  claim about what the model "really thinks"; it is what those activations would
-  decode to through the model's own output path.
-- **Long prompts are truncated in the attention view** (last 256 key positions)
-  to keep the payload sane.
+  HTTP API. Nayan reads the GGUF on disk for the exact tokenizer and exact memory
+  numbers, and labels everything else unavailable rather than guessing.
+- **Cloud endpoints cannot show anything internal.** Probabilities and timing are
+  the honest ceiling.
+- **A bare `.gguf` cannot generate.** Tokenise it, measure it and read its
+  weights offline; running it needs Ollama or a llama.cpp server.
+- **The logit lens is an approximation** for intermediate layers - it is what
+  those activations would decode to through the model's own output path, not a
+  claim about what the model "really thinks".
+- **Attention is not explanation.** The peak is often the first token (an
+  attention sink), which is a property of the architecture, not a statement about
+  which word mattered. There is no attribution or patching yet.
+- **Long prompts are truncated in the attention view** (last 256 key positions).
 - **The Weights view needs a GGUF.** A Hugging Face repo keeps its weights in
-  safetensors, which this does not decode yet; a cloud endpoint keeps them
-  somewhere you cannot reach at all.
+  safetensors, which this does not decode yet.
 
 ## Development
 
 ```bash
-pip install -e '.[dev]'
-pytest -q                    # 72 tests, including real-weight checks
-pytest -q -m "not deep"      # skip the torch tests
+pip install -e '.[deep,dev]'
+pytest -q                     # 105 tests, including real-weight checks
+pytest -q -m "not deep"       # skip the torch tests
 ```
 
 ```
@@ -341,12 +338,8 @@ nayan/
 ├── discovery.py       find models on disk, probe servers
 ├── downloads.py       Hub and Ollama pulls with progress
 ├── trace.py           the ledger schema every backend fills
-├── backends/
-│   ├── transformers_backend.py   attention, hidden states, logit lens, KV tensors
-│   ├── ollama_backend.py         exact tokenizer + measured server timings
-│   ├── cloud_backend.py          OpenAI-compatible, probabilities only
-│   └── gguf_backend.py           offline: tokenizer and memory, no generation
-├── server.py          FastAPI + SSE
+├── backends/          transformers · ollama · gguf · cloud
+├── server.py          FastAPI + SSE, with the security guard
 ├── cli.py             rich terminal output
 └── web/               the dashboard (no build step, no CDN)
 ```
@@ -354,15 +347,19 @@ nayan/
 Tests use a real 1.1 MB llama-architecture model
 ([`ggml-org/models`](https://huggingface.co/ggml-org/models) `stories260K.gguf`)
 so the parser is checked against genuine bytes, and a real 135M model for the
-deep path.
+deep path. The frontend has a lint that fails the build on unescaped model text.
 
 ## Roadmap
 
-- [ ] token-level attribution (which input tokens moved this probability)
-- [ ] residual-stream patching: swap one layer's output and watch the answer change
-- [ ] embedding-space view of the token neighbourhood
-- [ ] compare two runs side by side (temperature sweeps, seed diffs)
-- [ ] export a shareable static HTML report
+- [ ] compute the logit lens on demand instead of during the run (60% of prefill cost today)
+- [ ] last-row attention from the KV cache, so models load with SDPA instead of eager
+- [ ] run deep mode in a worker process, so torch never sits inside the web server
+- [ ] attention-sink warning and a sink-masked view
+- [ ] token attribution (gradient × input) and activation patching
+- [ ] a Python API: `nayan.trace(model, prompt).logit_lens()`
+- [ ] lens support across architectures (softcapping, tied embeddings)
+- [ ] deep views for GGUF/Ollama models
+- [ ] compare two runs side by side
 
 ## License
 

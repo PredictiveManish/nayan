@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="nayan-token" content="__NAYAN_TOKEN__">
-<title>nayan — see inside a language model</title>
-<link rel="stylesheet" href="styles.css?v=1.1.0">
+<title>nayan - see inside a language model</title>
+<link rel="stylesheet" href="styles.css?v=1.1.1">
 </head>
 <body>
 
@@ -49,16 +49,16 @@
       <div id="card-strip" class="card-strip"></div>
 
       <div class="runbar">
-        <div class="run-note">A bare <code>.gguf</code> can be read and measured here — tokens,
-          weights and memory — but running it needs Ollama or a llama.cpp server.
+        <div class="run-note">A bare <code>.gguf</code> can be read and measured here - tokens,
+          weights and memory - but running it needs Ollama or a llama.cpp server.
           <span class="dim">Serve it, then open <code>ollama:&lt;name&gt;</code> to run prompts.</span></div>
-        <textarea id="prompt" rows="2" placeholder="Ask the model something — every step it takes will be recorded."></textarea>
+        <textarea id="prompt" rows="2" placeholder="Ask the model something - every step it takes will be recorded."></textarea>
         <div class="controls">
           <label title="blank or 0 = generate until the model stops on its own">max tokens
             <input id="p-tokens" type="number" value="" min="0" max="100000" placeholder="auto"></label>
           <label>temp <input id="p-temp" type="number" value="0" min="0" max="2" step="0.1"></label>
           <label>top-p <input id="p-topp" type="number" value="1" min="0" max="1" step="0.05"></label>
-          <label>seed <input id="p-seed" type="number" placeholder="—"></label>
+          <label>seed <input id="p-seed" type="number" placeholder="-"></label>
           <label class="chk"><input id="p-raw" type="checkbox"> raw prompt</label>
           <button id="btn-run" class="btn btn-primary">Run ▸</button>
           <button id="btn-stop" class="btn btn-ghost" hidden>Stop</button>
@@ -121,6 +121,6 @@
   <span class="dim">everything runs locally · no telemetry</span>
 </footer>
 
-<script src="app.js?v=1.1.0"></script>
+<script src="app.js?v=1.1.1"></script>
 </body>
 </html>

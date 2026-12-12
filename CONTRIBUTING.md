@@ -36,7 +36,7 @@ pytest -q -m "not deep"     # fast: parser, memory, API, discovery
 
 See `docs/BACKENDS.md`. The short version: subclass `Backend`, fill in
 `Capabilities`, return a `Trace`. If your backend cannot see attention, leave it
-`False` — the dashboard will grey the panel out and explain why.
+`False` - the dashboard will grey the panel out and explain why.
 
 ## Adding a view
 

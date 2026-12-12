@@ -138,7 +138,7 @@ jobs:
 
             ```bash
             pip install nayan
-            nayan serve
+            nayan watch
             ```
 
             You need a model to look at. The dashboard offers a 257 MB starter
