@@ -31,7 +31,7 @@ first run, or it will pick up anything you already have in Ollama.
 ## 2. You have Python and don't mind one command
 
 ```bash
-pip install nayan-llm
+pip install nayan
 nayan serve
 ```
 
@@ -55,7 +55,7 @@ Attention, the residual stream and the logit lens need the model's weights in
 process, which needs PyTorch:
 
 ```bash
-pip install 'nayan-llm[deep]'
+pip install 'nayan[deep]'
 ```
 
 That is a ~200 MB download. Without it everything else still works: tokens,

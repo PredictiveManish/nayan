@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import os
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,9 @@ from .base import Backend, BackendError, EventFn, RunParams
 
 #: how many decode steps keep full attention + hidden-state capture
 _DEEP_DECODE_STEPS = 4
+
+#: a loaded model nobody has used for this long is dropped (seconds)
+_IDLE_SECONDS = float(os.environ.get("NAYAN_MODEL_IDLE_SECONDS", "180"))
 
 CAPS = Capabilities(
     attention=True, hidden_states=True, logit_lens=True, kv_tensors=True,
@@ -53,6 +57,13 @@ class TransformersBackend(Backend):
 
     def __init__(self) -> None:
         self._cache: dict[str, tuple] = {}
+        # Watching a model must not mean holding it forever: a loaded model is
+        # the largest thing this process owns, and the user may well be running
+        # the same model in Ollama next door. Idle models are dropped.
+        self._lock = threading.Lock()
+        self._busy = 0
+        self._last_used: dict[str, float] = {}
+        self._reaper: threading.Thread | None = None
 
     # -- availability -------------------------------------------------------
     def available(self) -> bool:
@@ -66,7 +77,7 @@ class TransformersBackend(Backend):
     @property
     def unavailable_reason(self) -> str:
         return ("torch and transformers are not installed. Run:\n"
-                "  pip install 'nayan-llm[deep]'")
+                "  pip install 'nayan[deep]'")
 
     # -- loading ------------------------------------------------------------
     def _resolve(self, model_id: str) -> str:
@@ -146,8 +157,50 @@ class TransformersBackend(Backend):
             "attn_implementation": getattr(model.config, "_attn_implementation", "unknown"),
             "n_parameters": sum(p.numel() for p in model.parameters()),
         }
-        self._cache[model_id] = (model, tok, info)
+        with self._lock:
+            self._cache[model_id] = (model, tok, info)
+            self._last_used[model_id] = time.time()
+        self._start_reaper()
         return self._cache[model_id]
+
+    # -- idle eviction ------------------------------------------------------
+    def _start_reaper(self) -> None:
+        if self._reaper is not None and self._reaper.is_alive():
+            return
+        interval = max(5.0, min(_IDLE_SECONDS / 4, 30.0))
+
+        def loop() -> None:
+            while True:
+                time.sleep(interval)
+                try:
+                    self._reap_once()
+                except Exception:
+                    pass
+
+        self._reaper = threading.Thread(target=loop, name="nayan-model-reaper", daemon=True)
+        self._reaper.start()
+
+    def _reap_once(self) -> list[str]:
+        """Drop models nobody has touched for a while. Returns what went."""
+        if self._busy:
+            return []
+        now = time.time()
+        gone: list[str] = []
+        with self._lock:
+            for model_id, seen in list(self._last_used.items()):
+                if now - seen >= _IDLE_SECONDS and model_id in self._cache:
+                    self._cache.pop(model_id, None)
+                    self._last_used.pop(model_id, None)
+                    gone.append(model_id)
+        if gone:
+            import gc
+            gc.collect()
+            _return_memory()
+        return gone
+
+    def loaded(self) -> list[str]:
+        with self._lock:
+            return [k for k in self._cache if not k.startswith("tok:")]
 
     #: filled the first time torch is actually imported; None means "not yet"
     _device_cache: str | None = None
@@ -287,6 +340,19 @@ class TransformersBackend(Backend):
             raise BackendError(self.unavailable_reason) from exc
 
         model, tok, info = self.load(model_id)
+        with self._lock:
+            self._busy += 1
+            self._last_used[model_id] = time.time()
+        try:
+            return self._run_locked(model_id, model, tok, info, prompt, params, on_event)
+        finally:
+            with self._lock:
+                self._busy -= 1
+                self._last_used[model_id] = time.time()
+
+    def _run_locked(self, model_id, model, tok, info, prompt, params, on_event):
+        import torch
+
         cfg = model.config
         n_layers = int(getattr(cfg, "num_hidden_layers", 0))
         n_heads = int(getattr(cfg, "num_attention_heads", 0))
@@ -297,7 +363,8 @@ class TransformersBackend(Backend):
         rendered, template = self._render(tok, prompt, params)
         trace = Trace(
             model_id=model_id,
-            model_name=str(getattr(cfg, "_name_or_path", model_id)),
+            # the friendly id, not the resolved cache path
+            model_name=(model_id[3:] if model_id.startswith("hf:") else model_id),
             backend=self.name,
             prompt=prompt,
             rendered_prompt=rendered,
@@ -658,6 +725,19 @@ def _params_from_disk(ref: str) -> int:
         params, _ = safetensors_summary(shard)
         total += params
     return total
+
+
+def _return_memory() -> None:
+    """Give freed pages back to the operating system.
+
+    CPython frees the objects, but glibc keeps the arenas, so RSS stays high and
+    the machine still looks busy. malloc_trim is the Linux way to hand them back.
+    """
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except Exception:
+        pass          # not glibc, or not Linux: nothing to do
 
 
 def _dec(tok):

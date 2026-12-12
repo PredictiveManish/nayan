@@ -1,7 +1,5 @@
 """The KV-cache arithmetic -- the numbers people actually plan hardware with."""
 
-import pytest
-
 from nayan.gguf import read_gguf
 from nayan.memory import (
     estimate_gguf, human, kv_bytes_per_token, kv_cache_bytes,

@@ -11,7 +11,7 @@ Three lenses, honestly labelled:
 * ``cloud``        -- any OpenAI-compatible endpoint, probabilities only
 """
 
-__version__ = "1.0.3"
+__version__ = "1.1.0"
 __all__ = ["__version__"]
 
 # Keep the process small on laptops that run models: glibc otherwise reserves a

@@ -89,7 +89,7 @@ jobs:
           path: dist/*
 
   # Publishes to PyPI using trusted publishing -- no token stored anywhere.
-  # One-time setup on pypi.org: add a "trusted publisher" for project nayan-llm
+  # One-time setup on pypi.org: add a "trusted publisher" for project nayan
   # pointing at this repo, workflow "release.yml", environment "pypi".
   publish:
     needs: [package]
@@ -97,7 +97,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/p/nayan-llm
+      url: https://pypi.org/p/nayan
     permissions:
       id-token: write
     steps:
@@ -137,7 +137,7 @@ jobs:
             ## Or install it with Python
 
             ```bash
-            pip install nayan-llm
+            pip install nayan
             nayan serve
             ```
 

@@ -60,7 +60,7 @@ Full walkthrough in [docs/INSTALL.md](docs/INSTALL.md).
 **One command:**
 
 ```bash
-pip install nayan-llm && nayan serve
+pip install nayan && nayan serve
 ```
 
 **From a clone** (add `[deep]` for the attention and logit-lens views):
@@ -72,7 +72,7 @@ pip install -e '.[deep]'
 nayan serve            # or double-click start-nayan.sh / start-nayan.bat
 ```
 
-> **Renamed from glassbox.** The distribution is `nayan-llm`, the command is
+> **Renamed from glassbox.** The distribution is `nayan`, the command is
 > `nayan`, the import is `nayan`. If you had the old one installed, remove it
 > first — its console script points at a module that no longer exists:
 >

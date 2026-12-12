@@ -109,7 +109,7 @@ def _run_hf(job: Job, repo_id: str, quant: str, prefer_gguf: bool, revision: str
         from huggingface_hub import HfApi, hf_hub_download, snapshot_download
     except Exception as exc:
         job.status, job.message = "error", (
-            f"huggingface_hub is not installed ({exc}). Run: pip install 'nayan-llm[download]'"
+            f"huggingface_hub is not installed ({exc}). Run: pip install 'nayan[download]'"
         )
         job.finished_at = time.time()
         return

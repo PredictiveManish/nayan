@@ -3,7 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "nayan-llm"
+name = "nayan"
 version = "1.0.3"
 description = "See every number inside a language model: tokens, attention, logit lens, KV cache and the exact decision behind each word."
 readme = "README.md"
