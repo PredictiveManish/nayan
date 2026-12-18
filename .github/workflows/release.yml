@@ -23,10 +23,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    env:
-      HF_HOME: ${{ runner.temp }}/hf_cache
     steps:
       - uses: actions/checkout@v4
+      - name: Configure Hugging Face cache path
+        shell: bash
+        run: echo "HF_HOME=${{ runner.temp }}/hf_cache" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -51,14 +52,14 @@ jobs:
       - name: Assert deep tests ran without skips
         shell: bash
         run: |
-          python -c "
+          python - <<'EOF'
           import subprocess, sys
-          res = subprocess.run([sys.executable, '-m', 'pytest', '-m', 'deep', '-v', '-rs'], capture_output=True, text=True)
+          res = subprocess.run([sys.executable, "-m", "pytest", "-m", "deep", "-v", "-rs"], capture_output=True, text=True)
           print(res.stdout)
           print(res.stderr, file=sys.stderr)
-          if res.returncode != 0 or 'skipped' in res.stdout.lower() or '13 passed' not in res.stdout.lower():
-              raise SystemExit('Deep tests did not all run and pass!')
-          "
+          if res.returncode != 0 or "skipped" in res.stdout.lower() or "13 passed" not in res.stdout.lower():
+              raise SystemExit("Deep tests did not all run and pass!")
+          EOF
         env:
           NAYAN_REQUIRE_DEEP: "1"
 
@@ -85,31 +86,33 @@ jobs:
       - run: pyinstaller packaging/nayan.spec --distpath dist --workpath build
       - name: Rename and smoke-test the binary
         shell: bash
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
         run: |
-          if [ -f dist/nayan.exe ]; then mv dist/nayan.exe "dist/${{ matrix.artifact }}";
-          else mv dist/nayan "dist/${{ matrix.artifact }}"; chmod +x "dist/${{ matrix.artifact }}"; fi
-          python -c "
-          import re, subprocess, time, urllib.request
-          exe = 'dist/${{ matrix.artifact }}'
-          p = subprocess.Popen([exe, 'watch', '--no-open', '--port', '18765'])
+          if [ -f dist/nayan.exe ]; then mv dist/nayan.exe "dist/${ARTIFACT}";
+          else mv dist/nayan "dist/${ARTIFACT}"; chmod +x "dist/${ARTIFACT}"; fi
+          python - <<'EOF'
+          import os, re, subprocess, time, urllib.request
+          exe = os.path.join("dist", os.environ["ARTIFACT"])
+          p = subprocess.Popen([exe, "watch", "--no-open", "--port", "18765"])
           try:
               for _ in range(30):
                   try:
-                      html = urllib.request.urlopen('http://127.0.0.1:18765/', timeout=2).read().decode('utf-8')
-                      tok = re.search(r'name=\"nayan-token\" content=\"([^\"]+)\"', html).group(1)
-                      req = urllib.request.Request('http://127.0.0.1:18765/api/health', headers={'X-Nayan-Token': tok})
-                      health = urllib.request.urlopen(req, timeout=2).read().decode('utf-8')
-                      assert '\"name\":' in health and 'nayan' in health, health
-                      print('Smoke test OK:', health[:120])
+                      html = urllib.request.urlopen("http://127.0.0.1:18765/", timeout=2).read().decode("utf-8")
+                      tok = re.search(r'name="nayan-token" content="([^"]+)"', html).group(1)
+                      req = urllib.request.Request("http://127.0.0.1:18765/api/health", headers={"X-Nayan-Token": tok})
+                      health = urllib.request.urlopen(req, timeout=2).read().decode("utf-8")
+                      assert '"name":' in health and "nayan" in health, health
+                      print("Smoke test OK:", health[:120])
                       break
                   except Exception:
                       time.sleep(1)
               else:
-                  raise SystemExit('Binary failed to serve dashboard within 30s')
+                  raise SystemExit("Binary failed to serve dashboard within 30s")
           finally:
               p.terminate()
               p.wait(timeout=10)
-          "
+          EOF
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
@@ -151,6 +154,7 @@ jobs:
 
   release:
     needs: [binaries, package]
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
