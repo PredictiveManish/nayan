@@ -25,6 +25,7 @@ def _available():
     except Exception:
         return False
     from nayan.discovery import hf_cache_root
+
     root = hf_cache_root()
     if not root.is_dir():
         return False
@@ -44,12 +45,15 @@ def backend():
             pytest.fail(message + " (NAYAN_REQUIRE_DEEP=1)")
         pytest.skip(message)
     from nayan.backends.transformers_backend import TransformersBackend
+
     return TransformersBackend()
 
 
 @pytest.fixture(scope="module")
 def greedy_run(backend):
-    return backend.run(MODEL, "The capital of France is", RunParams(max_new_tokens=3, temperature=0.0))
+    return backend.run(
+        MODEL, "The capital of France is", RunParams(max_new_tokens=3, temperature=0.0)
+    )
 
 
 def test_capabilities_are_fully_on(greedy_run):
@@ -80,7 +84,7 @@ def test_attention_matrix_has_the_right_shape(greedy_run):
         for head in layer_rows:
             assert len(head) == a["n_keys"]
             assert all(0.0 <= w <= 1.0 for w in head)
-            assert abs(sum(head) - 1.0) < 0.01   # attention is a distribution
+            assert abs(sum(head) - 1.0) < 0.01  # attention is a distribution
 
 
 def test_attention_peak_points_at_a_real_token(greedy_run):
@@ -167,7 +171,7 @@ def test_kv_cache_grows_by_the_formula(greedy_run):
     n_layers = mem["n_layers"]
     kv_heads = mem["n_kv_heads"]
     head_dim = mem["head_dim"]
-    expected_per_token = 2 * n_layers * kv_heads * head_dim * 4   # float32 on CPU
+    expected_per_token = 2 * n_layers * kv_heads * head_dim * 4  # float32 on CPU
     assert mem["kv_bytes_per_token"] == expected_per_token
     first, last = greedy_run.steps[0], greedy_run.steps[-1]
     assert last.kv_bytes > first.kv_bytes
@@ -182,8 +186,11 @@ def test_greedy_is_deterministic_and_marked(backend, greedy_run):
 
 
 def test_sampling_trace_explains_the_filter(backend):
-    trace = backend.run(MODEL, "Once upon a time", RunParams(
-        max_new_tokens=2, temperature=0.8, top_p=0.9, top_k=50, seed=7))
+    trace = backend.run(
+        MODEL,
+        "Once upon a time",
+        RunParams(max_new_tokens=2, temperature=0.8, top_p=0.9, top_k=50, seed=7),
+    )
     first = trace.steps[0].sampling
     assert first.method == "sample"
     assert first.rng_draw is not None
@@ -191,8 +198,11 @@ def test_sampling_trace_explains_the_filter(backend):
     assert 0 < first.kept_after_top_p < first.vocab_size
     assert first.entropy_bits > 0
     # a seed must reproduce the run exactly
-    again = backend.run(MODEL, "Once upon a time", RunParams(
-        max_new_tokens=2, temperature=0.8, top_p=0.9, top_k=50, seed=7))
+    again = backend.run(
+        MODEL,
+        "Once upon a time",
+        RunParams(max_new_tokens=2, temperature=0.8, top_p=0.9, top_k=50, seed=7),
+    )
     assert again.output_text == trace.output_text
 
 

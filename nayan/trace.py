@@ -19,17 +19,17 @@ from typing import Any, Iterable, Iterator
 class Capabilities:
     """What a backend can actually observe. Never assume -- ask."""
 
-    attention: bool = False           # per-head attention weights
-    hidden_states: bool = False       # residual stream per layer
-    logit_lens: bool = False          # what each layer alone would predict
-    kv_tensors: bool = False          # real KV-cache tensors, byte-accurate
-    kv_estimate: bool = False         # KV size computed from architecture
-    logprobs: str = "none"            # "full" | "top_k" | "none"
+    attention: bool = False  # per-head attention weights
+    hidden_states: bool = False  # residual stream per layer
+    logit_lens: bool = False  # what each layer alone would predict
+    kv_tensors: bool = False  # real KV-cache tensors, byte-accurate
+    kv_estimate: bool = False  # KV size computed from architecture
+    logprobs: str = "none"  # "full" | "top_k" | "none"
     logprobs_k: int = 0
-    tokenizer: str = "unknown"        # "exact" | "reported" | "estimated"
-    timings: bool = False             # real prefill/decode split
+    tokenizer: str = "unknown"  # "exact" | "reported" | "estimated"
+    timings: bool = False  # real prefill/decode split
     memory_rss: bool = False
-    weights: bool = False             # weight bytes known
+    weights: bool = False  # weight bytes known
     remote: bool = False
 
     def to_dict(self) -> dict:
@@ -48,8 +48,8 @@ class TokenRecord:
     type: str = "normal"
     logprob: float | None = None
     prob: float | None = None
-    source: str = "prompt"            # "prompt" | "generated"
-    offset: int | None = None         # character offset in the source text
+    source: str = "prompt"  # "prompt" | "generated"
+    offset: int | None = None  # character offset in the source text
     embedding_norm: float | None = None
     embedding_preview: list[float] = field(default_factory=list)
 
@@ -65,7 +65,7 @@ class Candidate:
     logprob: float | None = None
     prob: float | None = None
     rank: int = 0
-    kept: bool = True                 # survived temperature / top-k / top-p
+    kept: bool = True  # survived temperature / top-k / top-p
     chosen: bool = False
 
     def to_dict(self) -> dict:
@@ -228,42 +228,60 @@ class Trace:
         out: list[str] = []
         c = self.capabilities
         out.append(f"model      {self.model_name}  [{self.backend}]")
-        out.append(f"prompt     {len(self.tokens) - len(self.generated)} tokens -> "
-                   f"{len(self.generated)} generated")
+        out.append(
+            f"prompt     {len(self.tokens) - len(self.generated)} tokens -> "
+            f"{len(self.generated)} generated"
+        )
         if self.prefill.duration_ms is not None:
-            out.append(f"prefill    {self.prefill.n_tokens} tokens in {self.prefill.duration_ms:.1f} ms"
-                       f"  ({self.prefill.tokens_per_sec:.1f} tok/s)")
-        out.append(f"tokenizer  {c.tokenizer}   attention: {'yes' if c.attention else 'no'}"
-                   f"   logit lens: {'yes' if c.logit_lens else 'no'}")
+            out.append(
+                f"prefill    {self.prefill.n_tokens} tokens in {self.prefill.duration_ms:.1f} ms"
+                f"  ({self.prefill.tokens_per_sec:.1f} tok/s)"
+            )
+        out.append(
+            f"tokenizer  {c.tokenizer}   attention: {'yes' if c.attention else 'no'}"
+            f"   logit lens: {'yes' if c.logit_lens else 'no'}"
+        )
         reason = (self.timing or {}).get("stop_reason")
         if reason:
-            why = {"eos": "the model emitted its end token",
-                   "context": "the context window is full",
-                   "max_tokens": "the token ceiling was reached",
-                   "cancelled": "stopped early"}.get(reason, reason)
+            why = {
+                "eos": "the model emitted its end token",
+                "context": "the context window is full",
+                "max_tokens": "the token ceiling was reached",
+                "cancelled": "stopped early",
+            }.get(reason, reason)
             out.append(f"stopped    {why}")
         if self.memory:
             h = self.memory.get("human", {})
-            out.append(f"memory     weights {h.get('weights')} + kv {h.get('kv')} "
-                       f"= {h.get('total')} at {self.memory.get('seq_len')} tokens")
+            out.append(
+                f"memory     weights {h.get('weights')} + kv {h.get('kv')} "
+                f"= {h.get('total')} at {self.memory.get('seq_len')} tokens"
+            )
         if self.prefill.attention:
             peak = self.prefill.attention.get("peak")
             if peak:
-                out.append(f"attention  layer {peak['layer']} head {peak['head']} peaks on "
-                           f"position {peak['position']} ({peak['token']!r}) at {peak['weight']:.2f}")
+                out.append(
+                    f"attention  layer {peak['layer']} head {peak['head']} peaks on "
+                    f"position {peak['position']} ({peak['token']!r}) at {peak['weight']:.2f}"
+                )
         for s in self.steps:
             if s.chosen:
                 others = [c for c in s.candidates if not c.chosen]
                 top = others[0] if others else None
-                alt = f"  (runner-up {top.text!r} {top.prob:.1%})" if top and top.prob is not None else ""
+                alt = (
+                    f"  (runner-up {top.text!r} {top.prob:.1%})"
+                    if top and top.prob is not None
+                    else ""
+                )
                 p = f"{s.chosen.prob:.1%}" if s.chosen.prob is not None else "?"
-                out.append(f"  step {s.step:>2}  pos {s.position:>3}  {s.chosen.text!r:<18} p={p}{alt}")
+                out.append(
+                    f"  step {s.step:>2}  pos {s.position:>3}  {s.chosen.text!r:<18} p={p}{alt}"
+                )
         return "\n".join(out)
 
 
 def _json_default(o: Any):
     try:
-        return o.item()          # numpy scalars
+        return o.item()  # numpy scalars
     except Exception:
         return str(o)
 
@@ -298,6 +316,7 @@ class Ledger:
 
 def softmax(xs: Iterable[float]) -> list[float]:
     import math
+
     xs = list(xs)
     if not xs:
         return []
@@ -310,6 +329,7 @@ def softmax(xs: Iterable[float]) -> list[float]:
 def entropy_bits(probs: Iterable[float]) -> float:
     """Shannon entropy -- how undecided the model is, in bits."""
     import math
+
     total = 0.0
     for p in probs:
         if p > 1e-12:

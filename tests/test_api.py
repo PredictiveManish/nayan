@@ -91,9 +91,10 @@ def test_weights_map(client, tiny_model_id):
 
 
 def test_weights_tensor_returns_real_numbers(client, tiny_model_id):
-    r = client.get("/api/weights/tensor",
-                   params={"model": tiny_model_id, "name": "blk.0.attn_q.weight",
-                           "rows": 2, "cols": 3})
+    r = client.get(
+        "/api/weights/tensor",
+        params={"model": tiny_model_id, "name": "blk.0.attn_q.weight", "rows": 2, "cols": 3},
+    )
     assert r.status_code == 200
     d = r.json()
     assert d["dtype"] == "F32"
@@ -104,9 +105,16 @@ def test_weights_tensor_returns_real_numbers(client, tiny_model_id):
 
 
 def test_weights_tail_window(client, tiny_model_id):
-    r = client.get("/api/weights/tensor",
-                   params={"model": tiny_model_id, "name": "blk.0.attn_q.weight",
-                           "rows": 2, "cols": 2, "tail": "true"})
+    r = client.get(
+        "/api/weights/tensor",
+        params={
+            "model": tiny_model_id,
+            "name": "blk.0.attn_q.weight",
+            "rows": 2,
+            "cols": 2,
+            "tail": "true",
+        },
+    )
     d = r.json()
     assert d["row_ids"] == [62, 63] and d["col_ids"] == [62, 63]
 
@@ -116,7 +124,7 @@ def test_weights_token_embedding(client, tiny_model_id):
     assert r.status_code == 200
     d = r.json()
     assert d["token_id"] == 5
-    assert d["dim"] == 64          # the vector width
+    assert d["dim"] == 64  # the vector width
     assert d["vocab_size"] == 512  # one row per token
     assert len(d["values"]) == 64  # limit=64 covers the whole 64-wide row
 

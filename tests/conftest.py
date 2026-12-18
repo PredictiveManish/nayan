@@ -13,7 +13,7 @@ import pytest
 
 try:
     import resource
-except ImportError:          # Windows has no resource module
+except ImportError:  # Windows has no resource module
     resource = None
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -32,6 +32,19 @@ def pytest_configure(config):
         pass
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _isolate_nayan_home(tmp_path_factory):
+    """Never read or mutate the user's real ~/.nayan directory during tests."""
+    import nayan.config as cfg
+    import nayan.server as srv
+
+    home = tmp_path_factory.mktemp("nayan_home")
+    cfg.CONFIG_DIR = home
+    cfg.CONFIG_PATH = home / "config.json"
+    srv.TRACE_DIR = home / "traces"
+    yield home
+
+
 @pytest.fixture(scope="session")
 def tiny_gguf() -> Path:
     if not TINY_GGUF.is_file():
@@ -47,4 +60,5 @@ def tiny_model_id(tiny_gguf) -> str:
 @pytest.fixture(scope="session")
 def tiny_tokenizer(tiny_gguf):
     from nayan.gguf import read_tokenizer
+
     return read_tokenizer(tiny_gguf)

@@ -30,13 +30,13 @@ class RunParams:
     #: 0 means "keep going until the model emits an end token or the context
     #: window is full". A positive number is a user-set ceiling, not a default.
     max_new_tokens: int = 0
-    temperature: float = 0.0          # 0 = greedy, deterministic
+    temperature: float = 0.0  # 0 = greedy, deterministic
     top_p: float = 1.0
     top_k: int = 0
     min_p: float = 0.0
     seed: int | None = None
     system: str = ""
-    raw_prompt: bool = False          # skip the chat template
+    raw_prompt: bool = False  # skip the chat template
     capture_attention: bool = True
     capture_layers: bool = True
     max_candidates: int = 10
@@ -108,9 +108,19 @@ def capabilities_table() -> list[dict]:
     return [
         {"feature": "Exact token ids", "transformers": True, "ollama": True, "cloud": "top-k only"},
         {"feature": "Full logit vector", "transformers": True, "ollama": False, "cloud": False},
-        {"feature": "Top-k probabilities", "transformers": True, "ollama": "if server supports", "cloud": True},
+        {
+            "feature": "Top-k probabilities",
+            "transformers": True,
+            "ollama": "if server supports",
+            "cloud": True,
+        },
         {"feature": "Attention per head", "transformers": True, "ollama": False, "cloud": False},
-        {"feature": "Residual stream per layer", "transformers": True, "ollama": False, "cloud": False},
+        {
+            "feature": "Residual stream per layer",
+            "transformers": True,
+            "ollama": False,
+            "cloud": False,
+        },
         {"feature": "Logit lens per layer", "transformers": True, "ollama": False, "cloud": False},
         {"feature": "KV cache tensors", "transformers": True, "ollama": "computed", "cloud": False},
         {"feature": "Prefill / decode split", "transformers": True, "ollama": True, "cloud": True},

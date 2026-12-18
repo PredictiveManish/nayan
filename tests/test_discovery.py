@@ -7,7 +7,10 @@ import struct
 import pytest
 
 from nayan.discovery import (
-    ollama_blob_for, safetensors_summary, scan_gguf_files, scan_hf_cache,
+    ollama_blob_for,
+    safetensors_summary,
+    scan_gguf_files,
+    scan_hf_cache,
     scan_ollama_store,
 )
 
@@ -23,12 +26,21 @@ def _fake_ollama_store(root, name="tinymodel", tag="latest", blob_source=None):
     manifest = {
         "schemaVersion": 2,
         "layers": [
-            {"mediaType": "application/vnd.ollama.image.license", "digest": "sha256-" + "b" * 64, "size": 10},
-            {"mediaType": "application/vnd.ollama.image.model", "digest": digest,
-             "size": (blob_dir / digest).stat().st_size if (blob_dir / digest).is_file() else 1000},
+            {
+                "mediaType": "application/vnd.ollama.image.license",
+                "digest": "sha256-" + "b" * 64,
+                "size": 10,
+            },
+            {
+                "mediaType": "application/vnd.ollama.image.model",
+                "digest": digest,
+                "size": (blob_dir / digest).stat().st_size
+                if (blob_dir / digest).is_file()
+                else 1000,
+            },
         ],
     }
-    (manifest_dir / tag).write_text(json.dumps(manifest))
+    (manifest_dir / tag).write_text(json.dumps(manifest), encoding="utf-8")
     return digest
 
 
@@ -71,8 +83,7 @@ def _write_safetensors(path, tensors):
         for d in shape:
             count *= d
         nbytes = count * {"F32": 4, "BF16": 2, "F16": 2}[dtype]
-        header[name] = {"dtype": dtype, "shape": shape,
-                        "data_offsets": [offset, offset + nbytes]}
+        header[name] = {"dtype": dtype, "shape": shape, "data_offsets": [offset, offset + nbytes]}
         offset += nbytes
         payload += b"\0" * nbytes
     blob = json.dumps(header).encode()
@@ -83,16 +94,29 @@ def test_finds_huggingface_cache(tmp_path):
     repo = tmp_path / "models--org--tiny"
     snap = repo / "snapshots" / "rev1"
     snap.mkdir(parents=True)
-    (snap / "config.json").write_text(json.dumps({
-        "architectures": ["LlamaForCausalLM"], "num_hidden_layers": 12,
-        "hidden_size": 384, "num_attention_heads": 6, "num_key_value_heads": 2,
-        "vocab_size": 32000, "max_position_embeddings": 2048, "torch_dtype": "bfloat16",
-    }))
-    (snap / "tokenizer.json").write_text("{}")
-    _write_safetensors(snap / "model.safetensors", {
-        "model.embed_tokens.weight": ([32000, 384], "BF16"),
-        "model.layers.0.self_attn.q_proj.weight": ([384, 384], "BF16"),
-    })
+    (snap / "config.json").write_text(
+        json.dumps(
+            {
+                "architectures": ["LlamaForCausalLM"],
+                "num_hidden_layers": 12,
+                "hidden_size": 384,
+                "num_attention_heads": 6,
+                "num_key_value_heads": 2,
+                "vocab_size": 32000,
+                "max_position_embeddings": 2048,
+                "torch_dtype": "bfloat16",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (snap / "tokenizer.json").write_text("{}", encoding="utf-8")
+    _write_safetensors(
+        snap / "model.safetensors",
+        {
+            "model.embed_tokens.weight": ([32000, 384], "BF16"),
+            "model.layers.0.self_attn.q_proj.weight": ([384, 384], "BF16"),
+        },
+    )
     models = scan_hf_cache(tmp_path)
     assert len(models) == 1
     m = models[0]
@@ -114,7 +138,7 @@ def test_safetensors_summary_ignores_metadata(tmp_path):
 
 def test_gguf_scan_finds_files(tmp_path, tiny_gguf):
     shutil.copy(tiny_gguf, tmp_path / "model.gguf")
-    (tmp_path / "notes.txt").write_text("not a model")
+    (tmp_path / "notes.txt").write_text("not a model", encoding="utf-8")
     models = scan_gguf_files([str(tmp_path)])
     assert len(models) == 1
     assert models[0].fmt == "gguf"
@@ -123,5 +147,5 @@ def test_gguf_scan_finds_files(tmp_path, tiny_gguf):
 
 def test_broken_store_never_raises(tmp_path):
     (tmp_path / "manifests" / "x").mkdir(parents=True)
-    (tmp_path / "manifests" / "x" / "junk").write_text("{not json")
+    (tmp_path / "manifests" / "x" / "junk").write_text("{not json", encoding="utf-8")
     assert scan_ollama_store(tmp_path) == []

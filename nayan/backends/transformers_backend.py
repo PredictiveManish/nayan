@@ -21,8 +21,15 @@ from typing import Any
 
 from ..memory import estimate_torch, human, rss_bytes
 from ..trace import (
-    Candidate, Capabilities, DecodeStep, LayerSnapshot, PrefillReport,
-    SamplingTrace, TokenRecord, Trace, entropy_bits,
+    Candidate,
+    Capabilities,
+    DecodeStep,
+    LayerSnapshot,
+    PrefillReport,
+    SamplingTrace,
+    TokenRecord,
+    Trace,
+    entropy_bits,
 )
 from .base import Backend, BackendError, EventFn, RunParams
 
@@ -33,9 +40,18 @@ _DEEP_DECODE_STEPS = 4
 _IDLE_SECONDS = float(os.environ.get("NAYAN_MODEL_IDLE_SECONDS", "180"))
 
 CAPS = Capabilities(
-    attention=True, hidden_states=True, logit_lens=True, kv_tensors=True,
-    kv_estimate=True, logprobs="full", logprobs_k=0, tokenizer="exact",
-    timings=True, memory_rss=True, weights=True, remote=False,
+    attention=True,
+    hidden_states=True,
+    logit_lens=True,
+    kv_tensors=True,
+    kv_estimate=True,
+    logprobs="full",
+    logprobs_k=0,
+    tokenizer="exact",
+    timings=True,
+    memory_rss=True,
+    weights=True,
+    remote=False,
 )
 
 
@@ -44,6 +60,7 @@ class _Rng:
 
     def __init__(self, seed: int | None = None) -> None:
         import random
+
         self._r = random.Random(seed)
         self.seed = seed
 
@@ -70,19 +87,20 @@ class TransformersBackend(Backend):
         try:
             import torch  # noqa: F401
             import transformers  # noqa: F401
+
             return True
         except Exception:
             return False
 
     @property
     def unavailable_reason(self) -> str:
-        return ("torch and transformers are not installed. Run:\n"
-                "  pip install 'nayan[deep]'")
+        return "torch and transformers are not installed. Run:\n  pip install 'nayan[deep]'"
 
     # -- loading ------------------------------------------------------------
     def _resolve(self, model_id: str) -> str:
         if model_id.startswith("hf:"):
             from ..discovery import hf_snapshot_for
+
             repo = model_id[3:]
             snap = hf_snapshot_for(repo)
             # Prefer the local snapshot: it is instant and works offline.
@@ -139,9 +157,11 @@ class TransformersBackend(Backend):
             detail = str(last) or type(last).__name__
             hint = ""
             if isinstance(last, MemoryError):
-                hint = (" -- the machine ran out of memory while loading the weights. "
-                        "Try a smaller model, a smaller dtype (NAYAN_DTYPE=float16), "
-                        "or close other applications.")
+                hint = (
+                    " -- the machine ran out of memory while loading the weights. "
+                    "Try a smaller model, a smaller dtype (NAYAN_DTYPE=float16), "
+                    "or close other applications."
+                )
             raise BackendError(f"could not load {ref}: {detail}{hint}") from last
 
         model.eval()
@@ -194,6 +214,7 @@ class TransformersBackend(Backend):
                     gone.append(model_id)
         if gone:
             import gc
+
             gc.collect()
             _return_memory()
         return gone
@@ -211,6 +232,7 @@ class TransformersBackend(Backend):
             return cls._device_cache
         try:
             import torch
+
             if torch.cuda.is_available():
                 cls._device_cache = "cuda"
             elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
@@ -225,12 +247,14 @@ class TransformersBackend(Backend):
     def _peek_device(cls) -> str:
         """Never import torch just to answer a question about it."""
         import sys
+
         if "torch" in sys.modules:
             return cls._device()
         return cls._device_cache or "auto"
 
     def list_models(self) -> list:
         from ..discovery import scan_hf_cache
+
         return scan_hf_cache()
 
     def describe(self, model_id: str) -> dict:
@@ -303,13 +327,18 @@ class TransformersBackend(Backend):
             raw = tok.convert_ids_to_tokens(tid)
             piece = raw if isinstance(raw, str) else str(raw)
             piece_bytes = piece.encode("utf-8")
-            out.append(TokenRecord(
-                index=i, id=int(tid),
-                text=tok.decode([tid], skip_special_tokens=False),
-                piece=piece, bytes=list(piece_bytes), n_bytes=len(piece_bytes),
-                special=bool(tid in (tok.all_special_ids or [])),
-                offset=offsets[i][0] if i < len(offsets) else None,  # type: ignore[arg-type]
-            ))
+            out.append(
+                TokenRecord(
+                    index=i,
+                    id=int(tid),
+                    text=tok.decode([tid], skip_special_tokens=False),
+                    piece=piece,
+                    bytes=list(piece_bytes),
+                    n_bytes=len(piece_bytes),
+                    special=bool(tid in (tok.all_special_ids or [])),
+                    offset=offsets[i][0] if i < len(offsets) else None,  # type: ignore[arg-type]
+                )
+            )
         return out
 
     # -- prompt -------------------------------------------------------------
@@ -321,7 +350,9 @@ class TransformersBackend(Backend):
             messages.append({"role": "system", "content": params.system})
         messages.append({"role": "user", "content": prompt})
         try:
-            return tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=True), "chat"
+            return tok.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
+            ), "chat"
         except Exception:
             return prompt, "raw"
 
@@ -386,24 +417,35 @@ class TransformersBackend(Backend):
             piece = tok.convert_ids_to_tokens(tid)
             piece = piece if isinstance(piece, str) else str(piece)
             pb = piece.encode("utf-8")
-            trace.tokens.append(TokenRecord(
-                index=i, id=int(tid),
-                text=tok.decode([tid], skip_special_tokens=False),
-                piece=piece, bytes=list(pb), n_bytes=len(pb),
-                special=bool(tid in (tok.all_special_ids or [])),
-                source="prompt",
-            ))
+            trace.tokens.append(
+                TokenRecord(
+                    index=i,
+                    id=int(tid),
+                    text=tok.decode([tid], skip_special_tokens=False),
+                    piece=piece,
+                    bytes=list(pb),
+                    n_bytes=len(pb),
+                    special=bool(tid in (tok.all_special_ids or [])),
+                    source="prompt",
+                )
+            )
 
         eos_ids = self._eos_ids(model, tok)
         final_norm = _find_final_norm(model)
         lm_head = model.get_output_embeddings()
         embed = model.get_input_embeddings()
 
-        self._emit(on_event, "tokenized", tokens=[t.to_dict() for t in trace.tokens],
-                   rendered=rendered, template=template)
+        self._emit(
+            on_event,
+            "tokenized",
+            tokens=[t.to_dict() for t in trace.tokens],
+            rendered=rendered,
+            template=template,
+        )
 
         # ---------------- prefill ----------------
         from transformers import DynamicCache
+
         cache = DynamicCache()
         rng = _Rng(params.seed)
         input_ids = torch.tensor([ids], dtype=torch.long, device=info["device"])
@@ -411,7 +453,9 @@ class TransformersBackend(Backend):
         t0 = time.perf_counter()
         with torch.no_grad():
             out = _forward(
-                model, input_ids, cache,
+                model,
+                input_ids,
+                cache,
                 output_attentions=params.capture_attention,
                 output_hidden_states=True,
             )
@@ -425,24 +469,41 @@ class TransformersBackend(Backend):
         )
 
         if params.capture_attention and out.attentions:
-            trace.prefill.attention = _attention_payload(
-                out.attentions, trace.tokens, limit=256
-            )
+            trace.prefill.attention = _attention_payload(out.attentions, trace.tokens, limit=256)
             trace.prefill.layers = _layer_snapshots(
-                out.hidden_states, out.attentions, final_norm, lm_head,
-                trace.tokens, params.max_candidates, decode=_dec(tok),
+                out.hidden_states,
+                out.attentions,
+                final_norm,
+                lm_head,
+                trace.tokens,
+                params.max_candidates,
+                decode=_dec(tok),
             )
         else:
             trace.prefill.layers = _layer_snapshots(
-                out.hidden_states, None, final_norm, lm_head,
-                trace.tokens, params.max_candidates, decode=_dec(tok),
+                out.hidden_states,
+                None,
+                final_norm,
+                lm_head,
+                trace.tokens,
+                params.max_candidates,
+                decode=_dec(tok),
             )
 
         # first token comes from the prefill pass itself
         logits = out.logits[0, -1].float()
         step0 = self._make_step(
-            0, len(ids), None, logits, params, rng, tok, trace,
-            kv_tokens=len(ids), kv_bytes=trace.prefill.kv_bytes, duration_ms=None,
+            0,
+            len(ids),
+            None,
+            logits,
+            params,
+            rng,
+            tok,
+            trace,
+            kv_tokens=len(ids),
+            kv_bytes=trace.prefill.kv_bytes,
+            duration_ms=None,
         )
         trace.prefill.candidates = list(step0.candidates)
         trace.prefill.first_token = step0.chosen
@@ -490,13 +551,27 @@ class TransformersBackend(Backend):
                 logits = out.logits[0, -1].float()
                 kv_tokens = len(ids) + step
                 st = self._make_step(
-                    step, kv_tokens, trace.steps[-1].chosen, logits, params, rng, tok,
-                    trace, kv_tokens=kv_tokens, kv_bytes=kv_bytes, duration_ms=round(dt, 2),
+                    step,
+                    kv_tokens,
+                    trace.steps[-1].chosen,
+                    logits,
+                    params,
+                    rng,
+                    tok,
+                    trace,
+                    kv_tokens=kv_tokens,
+                    kv_bytes=kv_bytes,
+                    duration_ms=round(dt, 2),
                 )
                 if params.capture_layers and step <= _DEEP_DECODE_STEPS and out.attentions:
                     st.layers = _layer_snapshots(
-                        out.hidden_states, out.attentions, final_norm, lm_head,
-                        trace.tokens, params.max_candidates, decode=_dec(tok),
+                        out.hidden_states,
+                        out.attentions,
+                        final_norm,
+                        lm_head,
+                        trace.tokens,
+                        params.max_candidates,
+                        decode=_dec(tok),
                     )
                 trace.tokens.append(st.chosen)
                 trace.steps.append(st)
@@ -514,8 +589,7 @@ class TransformersBackend(Backend):
             f"on {info['device']}."
         )
         mem.notes.append(
-            "KV cache grows by exactly "
-            f"{human(mem.kv_bytes_per_token)} per generated token."
+            f"KV cache grows by exactly {human(mem.kv_bytes_per_token)} per generated token."
         )
         trace.memory = mem.to_dict()
         trace.model_card = self.describe(model_id)
@@ -530,7 +604,9 @@ class TransformersBackend(Backend):
             "decode_steps": len(trace.steps),
             "decode_tokens_per_sec": round(
                 (len(trace.steps) - 1) / ((total_ms - prefill_ms) / 1000.0), 2
-            ) if total_ms > prefill_ms else None,
+            )
+            if total_ms > prefill_ms
+            else None,
         }
         trace.notes.append(
             "Logit lens applies the model's own final norm and unembedding to each layer's "
@@ -548,16 +624,30 @@ class TransformersBackend(Backend):
 
     # -- one decision -------------------------------------------------------
     def _make_step(
-        self, step: int, position: int, input_token: TokenRecord | None,
-        logits, params: RunParams, rng: _Rng, tok, trace: Trace,
-        kv_tokens: int, kv_bytes: int, duration_ms: float | None,
+        self,
+        step: int,
+        position: int,
+        input_token: TokenRecord | None,
+        logits,
+        params: RunParams,
+        rng: _Rng,
+        tok,
+        trace: Trace,
+        kv_tokens: int,
+        kv_bytes: int,
+        duration_ms: float | None,
     ) -> DecodeStep:
         import torch
+
         probs_full = torch.softmax(logits, dim=-1)
         vocab_size = int(logits.shape[-1])
         sampling = SamplingTrace(
-            temperature=params.temperature, top_k=params.top_k, top_p=params.top_p,
-            min_p=params.min_p, seed=params.seed, vocab_size=vocab_size,
+            temperature=params.temperature,
+            top_k=params.top_k,
+            top_p=params.top_p,
+            min_p=params.min_p,
+            seed=params.seed,
+            vocab_size=vocab_size,
         )
 
         if params.temperature <= 0:
@@ -578,7 +668,7 @@ class TransformersBackend(Backend):
             order = torch.argsort(probs, descending=True)
             keep = torch.ones_like(probs, dtype=torch.bool)
             if params.top_k and params.top_k > 0:
-                keep[order[params.top_k:]] = False
+                keep[order[params.top_k :]] = False
                 sampling.kept_after_top_k = int(keep.sum().item())
                 sampling.notes.append(
                     f"top_k={params.top_k} dropped the {vocab_size - params.top_k:,} least likely tokens."
@@ -589,12 +679,21 @@ class TransformersBackend(Backend):
             if params.min_p and params.min_p > 0:
                 thresh = params.min_p * probs.max()
                 keep &= probs >= thresh
-                sampling.notes.append(f"min_p={params.min_p} removed tokens below {float(thresh):.4f} probability.")
+                sampling.notes.append(
+                    f"min_p={params.min_p} removed tokens below {float(thresh):.4f} probability."
+                )
 
             if params.top_p < 1.0:
                 sorted_probs = probs[order]
                 cum = torch.cumsum(sorted_probs, dim=0)
-                cutoff = int(torch.searchsorted(cum, torch.tensor(params.top_p, device=cum.device)).item()) + 1
+                cutoff = (
+                    int(
+                        torch.searchsorted(
+                            cum, torch.tensor(params.top_p, device=cum.device)
+                        ).item()
+                    )
+                    + 1
+                )
                 cutoff = min(max(cutoff, 1), vocab_size)
                 keep_p = torch.zeros_like(probs, dtype=torch.bool)
                 keep_p[order[:cutoff]] = True
@@ -621,24 +720,30 @@ class TransformersBackend(Backend):
         candidates = []
         kept_set = set(kept_ids if isinstance(kept_ids, list) else [])
         for rank, (tid, p) in enumerate(zip(top_ids.tolist(), top_probs.tolist())):
-            candidates.append(Candidate(
-                id=int(tid),
-                text=tok.decode([tid], skip_special_tokens=False),
-                logit=round(float(logits[tid].item()), 4),
-                logprob=round(math.log(max(p, 1e-12)), 4),
-                prob=round(float(p), 6),
-                rank=rank,
-                kept=(tid in kept_set) if params.temperature > 0 else (tid == chosen_id),
-                chosen=(tid == chosen_id),
-            ))
+            candidates.append(
+                Candidate(
+                    id=int(tid),
+                    text=tok.decode([tid], skip_special_tokens=False),
+                    logit=round(float(logits[tid].item()), 4),
+                    logprob=round(math.log(max(p, 1e-12)), 4),
+                    prob=round(float(p), 6),
+                    rank=rank,
+                    kept=(tid in kept_set) if params.temperature > 0 else (tid == chosen_id),
+                    chosen=(tid == chosen_id),
+                )
+            )
 
         chosen_text = tok.decode([chosen_id], skip_special_tokens=False)
         piece = tok.convert_ids_to_tokens(chosen_id)
         piece = piece if isinstance(piece, str) else str(piece)
         pb = piece.encode("utf-8")
         chosen = TokenRecord(
-            index=len(trace.tokens), id=int(chosen_id), text=chosen_text, piece=piece,
-            bytes=list(pb), n_bytes=len(pb),
+            index=len(trace.tokens),
+            id=int(chosen_id),
+            text=chosen_text,
+            piece=piece,
+            bytes=list(pb),
+            n_bytes=len(pb),
             special=bool(chosen_id in (tok.all_special_ids or [])),
             logprob=round(math.log(max(float(probs_full[chosen_id].item()), 1e-12)), 4),
             prob=round(float(probs_full[chosen_id].item()), 6),
@@ -646,9 +751,15 @@ class TransformersBackend(Backend):
         )
 
         return DecodeStep(
-            step=step, position=position, input_token=input_token,
-            candidates=candidates, chosen=chosen, sampling=sampling,
-            kv_tokens=kv_tokens, kv_bytes=kv_bytes, duration_ms=duration_ms,
+            step=step,
+            position=position,
+            input_token=input_token,
+            candidates=candidates,
+            chosen=chosen,
+            sampling=sampling,
+            kv_tokens=kv_tokens,
+            kv_bytes=kv_bytes,
+            duration_ms=duration_ms,
             tokens_per_sec=round(1000.0 / duration_ms, 2) if duration_ms else None,
         )
 
@@ -674,9 +785,16 @@ def _forward(model, input_ids, cache, **kwargs):
     attempts = [
         dict(cache=cache, use_cache=True, **kwargs),
         dict(past_key_values=cache, use_cache=True, **kwargs),
-        dict(cache=cache, use_cache=True, **{k: v for k, v in kwargs.items() if k != "logits_to_keep"}),
-        dict(past_key_values=cache, use_cache=True,
-             **{k: v for k, v in kwargs.items() if k != "logits_to_keep"}),
+        dict(
+            cache=cache,
+            use_cache=True,
+            **{k: v for k, v in kwargs.items() if k != "logits_to_keep"},
+        ),
+        dict(
+            past_key_values=cache,
+            use_cache=True,
+            **{k: v for k, v in kwargs.items() if k != "logits_to_keep"},
+        ),
     ]
     last: Exception | None = None
     for kw in attempts:
@@ -685,18 +803,22 @@ def _forward(model, input_ids, cache, **kwargs):
         except TypeError as exc:
             last = exc
     raise last if last else RuntimeError("forward pass failed")
+
+
 def _read_config(ref: str) -> dict:
     """Config as a dict, from a local folder or straight from the Hub."""
     import json
     from pathlib import Path
+
     path = Path(str(ref))
     if path.is_dir() and (path / "config.json").is_file():
         try:
-            return json.loads((path / "config.json").read_text())
+            return json.loads((path / "config.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return {}
     try:
         from transformers import AutoConfig
+
         cfg = AutoConfig.from_pretrained(ref)
         return cfg.to_dict()
     except Exception:
@@ -708,8 +830,9 @@ def _bits_per_weight(cfgd: dict, params: int) -> float | None:
     if not params:
         return None
     dtype = str(cfgd.get("torch_dtype") or cfgd.get("dtype") or "").replace("torch.", "")
-    bits = {"float32": 32, "float16": 16, "bfloat16": 16, "float8_e4m3fn": 8,
-            "float8_e5m2": 8}.get(dtype)
+    bits = {"float32": 32, "float16": 16, "bfloat16": 16, "float8_e4m3fn": 8, "float8_e5m2": 8}.get(
+        dtype
+    )
     return float(bits) if bits else None
 
 
@@ -717,6 +840,7 @@ def _params_from_disk(ref: str) -> int:
     """Count parameters from safetensors headers, without loading them."""
     from pathlib import Path
     from ..discovery import safetensors_summary
+
     path = Path(str(ref))
     if not path.is_dir():
         return 0
@@ -735,18 +859,21 @@ def _return_memory() -> None:
     """
     try:
         import ctypes
+
         ctypes.CDLL("libc.so.6").malloc_trim(0)
     except Exception:
-        pass          # not glibc, or not Linux: nothing to do
+        pass  # not glibc, or not Linux: nothing to do
 
 
 def _dec(tok):
     """Single-token decoder, tolerant of odd tokenizer signatures."""
+
     def decode(token_id):
         try:
             return tok.decode([int(token_id)], skip_special_tokens=False)
         except Exception:
             return ""
+
     return decode
 
 
@@ -779,8 +906,13 @@ def _cache_bytes(cache) -> int:
 
 
 def _layer_snapshots(
-    hidden_states, attentions, final_norm, lm_head, tokens: list[TokenRecord],
-    max_candidates: int, decode=None,
+    hidden_states,
+    attentions,
+    final_norm,
+    lm_head,
+    tokens: list[TokenRecord],
+    max_candidates: int,
+    decode=None,
 ) -> list[LayerSnapshot]:
     """One snapshot per block: how much it moved the state, what it looked at,
     and what it would have predicted on its own."""
@@ -805,8 +937,8 @@ def _layer_snapshots(
         prev_norm = snap.hidden_norm
 
         if attentions and i < len(attentions):
-            attn = attentions[i]                    # (batch, heads, q, kv)
-            row = attn[0, :, -1, :].float()         # attention of the newest token
+            attn = attentions[i]  # (batch, heads, q, kv)
+            row = attn[0, :, -1, :].float()  # attention of the newest token
             heads, keys = row.shape
             ent = []
             for hh in range(heads):
@@ -818,11 +950,13 @@ def _layer_snapshots(
             k = min(6, keys)
             top = torch.topk(mean_row, k=k)
             for pos, w in zip(top.indices.tolist(), top.values.tolist()):
-                snap.attn_top.append({
-                    "position": int(pos),
-                    "weight": round(float(w), 4),
-                    "token": tokens[pos].text if pos < len(tokens) else "",
-                })
+                snap.attn_top.append(
+                    {
+                        "position": int(pos),
+                        "weight": round(float(w), 4),
+                        "token": tokens[pos].text if pos < len(tokens) else "",
+                    }
+                )
             peak = int(torch.argmax(mean_row).item())
             snap.attn_peak_token = tokens[peak].text if peak < len(tokens) else ""
 
@@ -835,9 +969,15 @@ def _layer_snapshots(
                 probs = torch.softmax(logits, dim=-1)
                 top = torch.topk(probs, k=min(5, probs.shape[-1]))
             snap.logit_lens = [
-                {"id": int(t), "prob": round(float(p), 6), "logit": round(float(l), 4),
-                 "text": decode(t) if decode else ""}
-                for t, p, l in zip(top.indices.tolist(), top.values.tolist(), logits[top.indices].tolist())
+                {
+                    "id": int(t),
+                    "prob": round(float(p), 6),
+                    "logit": round(float(l), 4),
+                    "text": decode(t) if decode else "",
+                }
+                for t, p, l in zip(
+                    top.indices.tolist(), top.values.tolist(), logits[top.indices].tolist()
+                )
             ]
         snaps.append(snap)
     return snaps
@@ -857,7 +997,7 @@ def _attention_payload(attentions, tokens: list[TokenRecord], limit: int = 256) 
     peak = {"weight": -1.0, "layer": 0, "head": 0, "position": 0, "token": ""}
 
     for li, attn in enumerate(attentions):
-        a = attn[0, :, -1, start:].float()          # (heads, kept keys)
+        a = attn[0, :, -1, start:].float()  # (heads, kept keys)
         rows.append([[round(float(v), 4) for v in head] for head in a])
         entropies.append([round(entropy_bits(head), 4) for head in a.tolist()])
         flat_max = float(a.max())
@@ -867,7 +1007,9 @@ def _attention_payload(attentions, tokens: list[TokenRecord], limit: int = 256) 
             p = idx % a.shape[-1]
             abs_pos = p + start
             peak = {
-                "weight": round(flat_max, 4), "layer": li, "head": h,
+                "weight": round(flat_max, 4),
+                "layer": li,
+                "head": h,
                 "position": abs_pos,
                 "token": tokens[abs_pos].text if abs_pos < len(tokens) else "",
             }
@@ -884,5 +1026,7 @@ def _attention_payload(attentions, tokens: list[TokenRecord], limit: int = 256) 
         "peak": peak,
         "mean_entropy_bits": round(
             sum(sum(e) for e in entropies) / max(sum(len(e) for e in entropies), 1), 4
-        ) if entropies else None,
+        )
+        if entropies
+        else None,
     }

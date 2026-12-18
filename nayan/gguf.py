@@ -30,9 +30,17 @@ T_UINT8, T_INT8, T_UINT16, T_INT16, T_UINT32, T_INT32, T_FLOAT32, T_BOOL = range
 T_STRING, T_ARRAY, T_UINT64, T_INT64, T_FLOAT64 = 8, 9, 10, 11, 12
 
 _FMT = {
-    T_UINT8: "<B", T_INT8: "<b", T_UINT16: "<H", T_INT16: "<h",
-    T_UINT32: "<I", T_INT32: "<i", T_FLOAT32: "<f", T_BOOL: "<B",
-    T_UINT64: "<Q", T_INT64: "<q", T_FLOAT64: "<d",
+    T_UINT8: "<B",
+    T_INT8: "<b",
+    T_UINT16: "<H",
+    T_INT16: "<h",
+    T_UINT32: "<I",
+    T_INT32: "<i",
+    T_FLOAT32: "<f",
+    T_BOOL: "<B",
+    T_UINT64: "<Q",
+    T_INT64: "<q",
+    T_FLOAT64: "<d",
 }
 
 # ---------------------------------------------------------------------------
@@ -164,8 +172,11 @@ class TensorInfo:
 
     def to_dict(self) -> dict:
         return {
-            "name": self.name, "shape": self.shape, "dtype": self.dtype,
-            "elements": self.n_elements, "bytes": self.nbytes,
+            "name": self.name,
+            "shape": self.shape,
+            "dtype": self.dtype,
+            "elements": self.n_elements,
+            "bytes": self.nbytes,
         }
 
 
@@ -226,7 +237,7 @@ class ModelCard:
     rms_eps: float | None = None
     file_bytes: int = 0
     tensor_bytes: int = 0
-    data_start: int = 0          # absolute offset where tensor data begins
+    data_start: int = 0  # absolute offset where tensor data begins
     quant_mix: dict[str, int] = field(default_factory=dict)
     tensors: list[TensorInfo] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
@@ -257,16 +268,27 @@ class ModelCard:
 
     def to_dict(self) -> dict:
         return {
-            "path": self.path, "name": self.name, "architecture": self.architecture,
-            "n_layers": self.n_layers, "hidden_size": self.hidden_size,
-            "n_heads": self.n_heads, "n_kv_heads": self.n_kv_heads,
-            "head_dim": self.head_dim, "ffn_size": self.ffn_size,
-            "vocab_size": self.vocab_size, "context_length": self.context_length,
-            "rope_dim": self.rope_dim, "rms_eps": self.rms_eps,
-            "file_bytes": self.file_bytes, "tensor_bytes": self.tensor_bytes,
-            "params": self.params, "bits_per_weight": round(self.bits_per_weight, 3),
-            "quant_mix": self.quant_mix, "tokenizer_model": self.tokenizer_model,
-            "n_tokens": self.n_tokens, "has_chat_template": self.has_chat_template,
+            "path": self.path,
+            "name": self.name,
+            "architecture": self.architecture,
+            "n_layers": self.n_layers,
+            "hidden_size": self.hidden_size,
+            "n_heads": self.n_heads,
+            "n_kv_heads": self.n_kv_heads,
+            "head_dim": self.head_dim,
+            "ffn_size": self.ffn_size,
+            "vocab_size": self.vocab_size,
+            "context_length": self.context_length,
+            "rope_dim": self.rope_dim,
+            "rms_eps": self.rms_eps,
+            "file_bytes": self.file_bytes,
+            "tensor_bytes": self.tensor_bytes,
+            "params": self.params,
+            "bits_per_weight": round(self.bits_per_weight, 3),
+            "quant_mix": self.quant_mix,
+            "tokenizer_model": self.tokenizer_model,
+            "n_tokens": self.n_tokens,
+            "has_chat_template": self.has_chat_template,
             "source": self.source,
             "tensors_by_role": self.tensors_by_role(),
             "n_tensors": len(self.tensors),
@@ -278,8 +300,11 @@ class ModelCard:
 # ---------------------------------------------------------------------------
 def _bytes_to_unicode() -> dict[int, str]:
     """GPT-2's reversible byte -> printable-unicode map (byte-level BPE)."""
-    bs = list(range(ord("!"), ord("~") + 1)) + list(range(ord("\xa1"), ord("\xac") + 1)) + \
-         list(range(ord("\xae"), ord("\xff") + 1))
+    bs = (
+        list(range(ord("!"), ord("~") + 1))
+        + list(range(ord("\xa1"), ord("\xac") + 1))
+        + list(range(ord("\xae"), ord("\xff") + 1))
+    )
     cs = bs[:]
     n = 0
     for b in range(256):
@@ -296,13 +321,13 @@ _BYTE_DECODER = {v: k for k, v in _BYTE_ENCODER.items()}
 # Pre-tokenisation patterns, keyed by tokenizer.ggml.pre
 _PRE_PATTERNS: dict[str, str] = {
     "llama-bpe": r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}|"
-                 r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+    r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
     "llama3": r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}|"
-              r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+    r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
     "qwen2": r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}|"
-             r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+    r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
     "deepseek": r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}|"
-                r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
+    r" ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+",
     "gpt2": r"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+",
     "default": r"'s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+",
 }
@@ -380,8 +405,11 @@ class GGUFTokenizer:
 
         # special / control tokens, longest first so prefixes don't shadow
         self._special = sorted(
-            ((t, i) for i, t in enumerate(tokens)
-             if self.token_types[i] in (TOK_CONTROL, TOK_USER_DEFINED) and len(t) > 2),
+            (
+                (t, i)
+                for i, t in enumerate(tokens)
+                if self.token_types[i] in (TOK_CONTROL, TOK_USER_DEFINED) and len(t) > 2
+            ),
             key=lambda p: -len(p[0]),
         )
         self._pre_re = self._compile_pre()
@@ -425,6 +453,7 @@ class GGUFTokenizer:
         pat = _PRE_PATTERNS.get(self.pre, _PRE_PATTERNS["default"])
         try:
             import regex as _re  # supports \p{L}
+
             return _re.compile(pat)
         except Exception:  # pragma: no cover - fallback when `regex` is absent
             return re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?[0-9]+| ?[^\sA-Za-z0-9]+|\s+")
@@ -436,7 +465,11 @@ class GGUFTokenizer:
 
     @property
     def family(self) -> str:
-        return "byte-level BPE" if self.model == "gpt2" or self.merges else "SentencePiece (score merge)"
+        return (
+            "byte-level BPE"
+            if self.model == "gpt2" or self.merges
+            else "SentencePiece (score merge)"
+        )
 
     def is_special(self, token_id: int) -> bool:
         t = self.token_types[token_id] if token_id < len(self.token_types) else TOK_NORMAL
@@ -502,7 +535,7 @@ class GGUFTokenizer:
                     best_rank, best_i = rank, i
             if best_i is None:
                 break
-            syms[best_i:best_i + 2] = [syms[best_i] + syms[best_i + 1]]
+            syms[best_i : best_i + 2] = [syms[best_i] + syms[best_i + 1]]
         ids: list[int] = []
         for s in syms:
             tid = self.vocab.get(s)
@@ -538,8 +571,8 @@ class GGUFTokenizer:
                     best_score, best_i = sc, i
             if best_i is None:
                 break
-            syms[best_i:best_i + 2] = [syms[best_i] + syms[best_i + 1]]
-            scores[best_i:best_i + 2] = [best_score]
+            syms[best_i : best_i + 2] = [syms[best_i] + syms[best_i + 1]]
+            scores[best_i : best_i + 2] = [best_score]
         ids: list[int] = []
         for s in syms:
             tid = self.vocab.get(s)
@@ -567,7 +600,9 @@ class GGUFTokenizer:
             except ValueError:
                 return t.encode("utf-8")
         if self.model == "gpt2" or self.merges:
-            return bytes(_BYTE_DECODER.get(ch, 0) for ch in t if ch in _BYTE_DECODER) or t.encode("utf-8")
+            return bytes(_BYTE_DECODER.get(ch, 0) for ch in t if ch in _BYTE_DECODER) or t.encode(
+                "utf-8"
+            )
         return t.replace("\u2581", " ").encode("utf-8")
 
     def decode(self, ids: list[int]) -> str:
@@ -582,25 +617,33 @@ class GGUFTokenizer:
         for tid in self.encode(text, add_bos=add_bos):
             raw = self.token_bytes(tid)
             piece = self.tokens[tid] if tid < len(self.tokens) else ""
-            out.append({
-                "id": tid,
-                "piece": piece,
-                "text": raw.decode("utf-8", errors="replace"),
-                "bytes": list(raw),
-                "hex": raw.hex(),
-                "n_bytes": len(raw),
-                "type": _tok_type_name(self.token_types[tid] if tid < len(self.token_types) else TOK_NORMAL),
-                "special": self.is_special(tid),
-                "offset": offset,
-            })
+            out.append(
+                {
+                    "id": tid,
+                    "piece": piece,
+                    "text": raw.decode("utf-8", errors="replace"),
+                    "bytes": list(raw),
+                    "hex": raw.hex(),
+                    "n_bytes": len(raw),
+                    "type": _tok_type_name(
+                        self.token_types[tid] if tid < len(self.token_types) else TOK_NORMAL
+                    ),
+                    "special": self.is_special(tid),
+                    "offset": offset,
+                }
+            )
             offset += len(raw)
         return out
 
 
 def _tok_type_name(t: int) -> str:
     return {
-        TOK_NORMAL: "normal", TOK_UNKNOWN: "unknown", TOK_CONTROL: "control",
-        TOK_USER_DEFINED: "user-defined", TOK_UNUSED: "unused", TOK_BYTE: "byte",
+        TOK_NORMAL: "normal",
+        TOK_UNKNOWN: "unknown",
+        TOK_CONTROL: "control",
+        TOK_USER_DEFINED: "user-defined",
+        TOK_UNUSED: "unused",
+        TOK_BYTE: "byte",
     }.get(t, "normal")
 
 
@@ -610,6 +653,7 @@ def _tok_type_name(t: int) -> str:
 def _expand(path: str | Path) -> Path:
     """Let people write gguf:~/models/x.gguf and gguf:$HOME/models/x.gguf."""
     import os
+
     return Path(os.path.expandvars(os.path.expanduser(str(path))))
 
 
@@ -621,7 +665,9 @@ def is_gguf(path: str | Path) -> bool:
         return False
 
 
-def read_gguf(path: str | Path, with_tokenizer: bool = False) -> tuple[ModelCard, GGUFTokenizer | None]:
+def read_gguf(
+    path: str | Path, with_tokenizer: bool = False
+) -> tuple[ModelCard, GGUFTokenizer | None]:
     """Parse a GGUF file's header, metadata and tensor table.
 
     Only the header is read from disk -- a 40 GB model costs the same as a
@@ -678,7 +724,9 @@ def read_gguf(path: str | Path, with_tokenizer: bool = False) -> tuple[ModelCard
     card.hidden_size = m("embedding_length")
     card.n_heads = m("attention.head_count")
     card.n_kv_heads = m("attention.head_count_kv", card.n_heads) or card.n_heads
-    card.head_dim = m("attention.key_length") or (card.hidden_size // card.n_heads if card.n_heads else 0)
+    card.head_dim = m("attention.key_length") or (
+        card.hidden_size // card.n_heads if card.n_heads else 0
+    )
     card.ffn_size = m("feed_forward_length")
     card.context_length = m("context_length")
     card.rope_dim = m("rope.dimension_count")

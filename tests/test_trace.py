@@ -3,8 +3,14 @@
 import json
 
 from nayan.trace import (
-    Candidate, Capabilities, DecodeStep, Ledger, TokenRecord, Trace,
-    entropy_bits, softmax,
+    Candidate,
+    Capabilities,
+    DecodeStep,
+    Ledger,
+    TokenRecord,
+    Trace,
+    entropy_bits,
+    softmax,
 )
 
 
@@ -25,11 +31,14 @@ def test_entropy_of_uniform():
 def test_trace_roundtrips_through_json():
     tr = Trace(model_id="gguf:x", model_name="x", backend="gguf", prompt="hi")
     tr.tokens.append(TokenRecord(index=0, id=5, text="hi", prob=0.5))
-    tr.steps.append(DecodeStep(
-        step=0, position=1,
-        candidates=[Candidate(id=7, text=" there", prob=0.9, chosen=True)],
-        chosen=TokenRecord(index=1, id=7, text=" there", source="generated"),
-    ))
+    tr.steps.append(
+        DecodeStep(
+            step=0,
+            position=1,
+            candidates=[Candidate(id=7, text=" there", prob=0.9, chosen=True)],
+            chosen=TokenRecord(index=1, id=7, text=" there", source="generated"),
+        )
+    )
     blob = tr.to_json()
     back = json.loads(blob)
     assert back["tokens"][0]["id"] == 5
@@ -39,12 +48,17 @@ def test_trace_roundtrips_through_json():
 
 def test_narrative_mentions_the_choice():
     tr = Trace(model_id="m", model_name="m", backend="gguf", prompt="p")
-    tr.steps.append(DecodeStep(
-        step=0, position=1,
-        candidates=[Candidate(id=1, text=" a", prob=0.8, chosen=True),
-                    Candidate(id=2, text=" b", prob=0.2)],
-        chosen=TokenRecord(index=1, id=1, text=" a", prob=0.8, source="generated"),
-    ))
+    tr.steps.append(
+        DecodeStep(
+            step=0,
+            position=1,
+            candidates=[
+                Candidate(id=1, text=" a", prob=0.8, chosen=True),
+                Candidate(id=2, text=" b", prob=0.2),
+            ],
+            chosen=TokenRecord(index=1, id=1, text=" a", prob=0.8, source="generated"),
+        )
+    )
     text = tr.narrative()
     assert "step  0" in text
     assert "runner-up" in text
@@ -55,7 +69,7 @@ def test_ledger_writes_jsonl(tmp_path):
     with Ledger(str(path)) as led:
         led.emit("tokenized", n=3)
         led.emit("step", step=0)
-    lines = path.read_text().strip().splitlines()
+    lines = path.read_text(encoding="utf-8").strip().splitlines()
     assert len(lines) == 2
     assert json.loads(lines[0])["kind"] == "tokenized"
 

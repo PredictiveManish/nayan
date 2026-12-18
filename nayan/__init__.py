@@ -17,5 +17,6 @@ __all__ = ["__version__"]
 # Keep the process small on laptops that run models: glibc otherwise reserves a
 # 64 MB arena per thread, which torch turns into tens of threads.
 import os as _os
+
 _os.environ.setdefault("MALLOC_ARENA_MAX", "2")
 _os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")

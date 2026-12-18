@@ -22,15 +22,28 @@ from ..discovery import ollama_blob_for, ollama_root, scan_ollama_store
 from ..gguf import GGUFTokenizer, read_gguf
 from ..memory import estimate_gguf, human, rss_bytes
 from ..trace import (
-    Candidate, Capabilities, DecodeStep, SamplingTrace, TokenRecord, Trace,
+    Candidate,
+    Capabilities,
+    DecodeStep,
+    SamplingTrace,
+    TokenRecord,
+    Trace,
 )
 from .base import Backend, BackendError, EventFn, RunParams
 
 CAPS = Capabilities(
-    attention=False, hidden_states=False, logit_lens=False,
-    kv_tensors=False, kv_estimate=True,
-    logprobs="top_k", logprobs_k=5, tokenizer="exact",
-    timings=True, memory_rss=False, weights=True, remote=False,
+    attention=False,
+    hidden_states=False,
+    logit_lens=False,
+    kv_tensors=False,
+    kv_estimate=True,
+    logprobs="top_k",
+    logprobs_k=5,
+    tokenizer="exact",
+    timings=True,
+    memory_rss=False,
+    weights=True,
+    remote=False,
 )
 
 
@@ -40,6 +53,7 @@ class OllamaBackend(Backend):
 
     def __init__(self, host: str | None = None, timeout: float = 300.0) -> None:
         import os
+
         self.host = (host or os.environ.get("OLLAMA_HOST") or "http://localhost:11434").rstrip("/")
         if self.host.startswith("0.0.0.0"):
             self.host = self.host.replace("0.0.0.0", "127.0.0.1")
@@ -51,6 +65,7 @@ class OllamaBackend(Backend):
     # -- http ---------------------------------------------------------------
     def _client(self):
         import httpx
+
         return httpx.Client(base_url=self.host, timeout=self.timeout)
 
     def available(self) -> bool:
@@ -62,8 +77,10 @@ class OllamaBackend(Backend):
 
     @property
     def unavailable_reason(self) -> str:
-        return (f"No Ollama server answered at {self.host}. Start it with `ollama serve`, "
-                "or point NAYAN_OLLAMA_HOST at the right address.")
+        return (
+            f"No Ollama server answered at {self.host}. Start it with `ollama serve`, "
+            "or point NAYAN_OLLAMA_HOST at the right address."
+        )
 
     def _get(self, path: str, **kw) -> dict:
         try:
@@ -77,6 +94,7 @@ class OllamaBackend(Backend):
     def _post(self, path: str, payload: dict, stream: bool = False):
         try:
             import httpx
+
             c = self._client()
             if stream:
                 return c, c.stream("POST", path, json=payload)
@@ -167,11 +185,19 @@ class OllamaBackend(Backend):
             )
         out = []
         for i, rec in enumerate(tok.explain(text)):
-            out.append(TokenRecord(
-                index=i, id=rec["id"], text=rec["text"], piece=rec["piece"],
-                bytes=rec["bytes"], n_bytes=rec["n_bytes"], special=rec["special"],
-                type=rec["type"], offset=rec["offset"],
-            ))
+            out.append(
+                TokenRecord(
+                    index=i,
+                    id=rec["id"],
+                    text=rec["text"],
+                    piece=rec["piece"],
+                    bytes=rec["bytes"],
+                    n_bytes=rec["n_bytes"],
+                    special=rec["special"],
+                    type=rec["type"],
+                    offset=rec["offset"],
+                )
+            )
         return out
 
     # -- run ----------------------------------------------------------------
@@ -188,19 +214,31 @@ class OllamaBackend(Backend):
         tok = self._tokenizer(name)
 
         trace = Trace(
-            model_id=model_id, model_name=name, backend=self.name,
-            prompt=prompt, rendered_prompt=prompt,
+            model_id=model_id,
+            model_name=name,
+            backend=self.name,
+            prompt=prompt,
+            rendered_prompt=prompt,
             template="raw" if params.raw_prompt else "server-side",
-            params=params.to_dict(), capabilities=CAPS,
+            params=params.to_dict(),
+            capabilities=CAPS,
         )
 
         if tok is not None:
             for i, rec in enumerate(tok.explain(prompt, add_bos=False)):
-                trace.tokens.append(TokenRecord(
-                    index=i, id=rec["id"], text=rec["text"], piece=rec["piece"],
-                    bytes=rec["bytes"], n_bytes=rec["n_bytes"],
-                    special=rec["special"], type=rec["type"], source="prompt",
-                ))
+                trace.tokens.append(
+                    TokenRecord(
+                        index=i,
+                        id=rec["id"],
+                        text=rec["text"],
+                        piece=rec["piece"],
+                        bytes=rec["bytes"],
+                        n_bytes=rec["n_bytes"],
+                        special=rec["special"],
+                        type=rec["type"],
+                        source="prompt",
+                    )
+                )
             trace.notes.append(
                 "Prompt tokens were produced by nayan from the model's own GGUF vocabulary. "
                 "Ollama adds its chat template around them, so the server's prompt_eval_count is the authority."
@@ -229,8 +267,12 @@ class OllamaBackend(Backend):
             options["seed"] = params.seed if params.seed is not None else 0
 
         payload: dict[str, Any] = {
-            "model": name, "prompt": prompt, "stream": True, "options": options,
-            "logprobs": True, "top_logprobs": max(params.max_candidates, 5),
+            "model": name,
+            "prompt": prompt,
+            "stream": True,
+            "options": options,
+            "logprobs": True,
+            "top_logprobs": max(params.max_candidates, 5),
         }
         if params.raw_prompt:
             payload["raw"] = True
@@ -291,24 +333,38 @@ class OllamaBackend(Backend):
             cands: list[Candidate] = []
             tops = record.get("top_logprobs") or []
             for rank, cand in enumerate(tops[: params.max_candidates]):
-                cands.append(Candidate(
-                    id=-1, text=cand.get("token", ""),
-                    logprob=round(float(cand.get("logprob", 0.0)), 4),
-                    prob=round(_exp(cand.get("logprob", 0.0)), 6),
-                    rank=rank,
-                ))
+                cands.append(
+                    Candidate(
+                        id=-1,
+                        text=cand.get("token", ""),
+                        logprob=round(float(cand.get("logprob", 0.0)), 4),
+                        prob=round(_exp(cand.get("logprob", 0.0)), 6),
+                        rank=rank,
+                    )
+                )
             if not cands:
-                cands = [Candidate(id=-1, text=text, logprob=round(float(record.get("logprob", 0.0)), 4),
-                                   prob=round(_exp(record.get("logprob", 0.0)), 6), rank=0)]
+                cands = [
+                    Candidate(
+                        id=-1,
+                        text=text,
+                        logprob=round(float(record.get("logprob", 0.0)), 4),
+                        prob=round(_exp(record.get("logprob", 0.0)), 6),
+                        rank=0,
+                    )
+                ]
             for c in cands:
-                c.chosen = (c.text == record.get("token", text))
+                c.chosen = c.text == record.get("token", text)
             if not any(c.chosen for c in cands) and cands:
                 cands[0].chosen = True
 
             tok_text = record.get("token", text)
             chosen = TokenRecord(
-                index=len(trace.tokens), id=-1, text=text, piece=tok_text,
-                bytes=list(tok_text.encode("utf-8")), n_bytes=len(tok_text.encode("utf-8")),
+                index=len(trace.tokens),
+                id=-1,
+                text=text,
+                piece=tok_text,
+                bytes=list(tok_text.encode("utf-8")),
+                n_bytes=len(tok_text.encode("utf-8")),
                 logprob=round(float(record.get("logprob", 0.0)), 4),
                 prob=round(_exp(record.get("logprob", 0.0)), 6),
                 source="generated",
@@ -316,13 +372,20 @@ class OllamaBackend(Backend):
             trace.tokens.append(chosen)
             step_ms = (eval_ns / 1e6 / max(len(generated_chunks), 1)) if eval_ns else None
             st = DecodeStep(
-                step=i, position=prompt_count + i, input_token=None,
-                candidates=cands, chosen=chosen,
+                step=i,
+                position=prompt_count + i,
+                input_token=None,
+                candidates=cands,
+                chosen=chosen,
                 sampling=SamplingTrace(
-                    temperature=params.temperature, top_k=params.top_k, top_p=params.top_p,
+                    temperature=params.temperature,
+                    top_k=params.top_k,
+                    top_p=params.top_p,
                     seed=params.seed,
                     method="greedy" if params.temperature <= 0 else "sample",
-                    notes=["Sampling happened inside Ollama; only the resulting logprobs are visible."],
+                    notes=[
+                        "Sampling happened inside Ollama; only the resulting logprobs are visible."
+                    ],
                 ),
                 kv_tokens=prompt_count + i + 1,
                 kv_bytes=kv_bytes,
@@ -355,6 +418,7 @@ class OllamaBackend(Backend):
 
     def _stream(self, payload: dict) -> Iterator[dict]:
         import httpx
+
         try:
             with httpx.Client(base_url=self.host, timeout=self.timeout) as c:
                 with c.stream("POST", "/api/generate", json=payload) as r:
@@ -377,12 +441,13 @@ class OllamaBackend(Backend):
 def _strip_prefix(model_id: str) -> str:
     for prefix in ("ollama:",):
         if model_id.startswith(prefix):
-            return model_id[len(prefix):]
+            return model_id[len(prefix) :]
     return model_id
 
 
 def _exp(x: Any) -> float:
     import math
+
     try:
         return math.exp(float(x))
     except Exception:

@@ -45,9 +45,9 @@ class ModelRef:
 
     id: str
     name: str
-    source: str                       # ollama | hf | gguf | lmstudio | cloud
+    source: str  # ollama | hf | gguf | lmstudio | cloud
     path: str = ""
-    fmt: str = "gguf"                 # gguf | safetensors | remote
+    fmt: str = "gguf"  # gguf | safetensors | remote
     size_bytes: int = 0
     architecture: str = ""
     params: int = 0
@@ -60,23 +60,33 @@ class ModelRef:
     head_dim: int = 0
     vocab_size: int = 0
     backends: list[str] = field(default_factory=list)
-    deep: bool = False                # can we open every layer?
+    deep: bool = False  # can we open every layer?
     tokenizer_available: bool = False
     running: bool = False
     extra: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         d = {
-            "id": self.id, "name": self.name, "source": self.source, "path": self.path,
-            "format": self.fmt, "size_bytes": self.size_bytes,
+            "id": self.id,
+            "name": self.name,
+            "source": self.source,
+            "path": self.path,
+            "format": self.fmt,
+            "size_bytes": self.size_bytes,
             "size_human": human(self.size_bytes),
-            "architecture": self.architecture, "params": self.params,
+            "architecture": self.architecture,
+            "params": self.params,
             "params_human": _params_human(self.params),
-            "quant": self.quant, "context_length": self.context_length,
-            "n_layers": self.n_layers, "hidden_size": self.hidden_size,
-            "n_heads": self.n_heads, "n_kv_heads": self.n_kv_heads,
-            "head_dim": self.head_dim, "vocab_size": self.vocab_size,
-            "backends": self.backends, "deep": self.deep,
+            "quant": self.quant,
+            "context_length": self.context_length,
+            "n_layers": self.n_layers,
+            "hidden_size": self.hidden_size,
+            "n_heads": self.n_heads,
+            "n_kv_heads": self.n_kv_heads,
+            "head_dim": self.head_dim,
+            "vocab_size": self.vocab_size,
+            "backends": self.backends,
+            "deep": self.deep,
             "tokenizer_available": self.tokenizer_available,
             "running": self.running,
         }
@@ -113,7 +123,7 @@ def scan_ollama_store(root: Path | None = None) -> list[ModelRef]:
         if not path.is_file():
             continue
         try:
-            man = json.loads(path.read_text())
+            man = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         layers = man.get("layers") or []
@@ -182,7 +192,7 @@ def ollama_blob_for(name: str, root: Path | None = None) -> Path | None:
     for c in candidates:
         if c.is_file():
             try:
-                man = json.loads(c.read_text())
+                man = json.loads(c.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             for layer in man.get("layers", []):
@@ -191,9 +201,9 @@ def ollama_blob_for(name: str, root: Path | None = None) -> Path | None:
                     return blob if blob.is_file() else None
     # last resort: search every manifest
     for path in (root / "manifests").rglob(tag_name) if (root / "manifests").is_dir() else []:
-        if model in str(path):
+        if model in path.as_posix():
             try:
-                man = json.loads(path.read_text())
+                man = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
             for layer in man.get("layers", []):
@@ -210,6 +220,7 @@ def hf_cache_root() -> Path:
     """The Hub cache, resolved the same way huggingface_hub itself resolves it."""
     try:
         from huggingface_hub import constants
+
         return Path(constants.HF_HUB_CACHE)
     except Exception:
         pass
@@ -252,9 +263,17 @@ def safetensors_summary(path: Path) -> tuple[int, int]:
 
 def _dtype_bytes(dtype: str) -> int:
     return {
-        "F64": 8, "F32": 4, "F16": 2, "BF16": 2,
-        "I64": 8, "I32": 4, "I16": 2, "I8": 1, "U8": 1,
-        "F8_E4M3": 1, "F8_E5M2": 1,
+        "F64": 8,
+        "F32": 4,
+        "F16": 2,
+        "BF16": 2,
+        "I64": 8,
+        "I32": 4,
+        "I16": 2,
+        "I8": 1,
+        "U8": 1,
+        "F8_E4M3": 1,
+        "F8_E5M2": 1,
     }.get(dtype, 2)
 
 
@@ -285,14 +304,34 @@ def scan_hf_cache(root: Path | None = None) -> list[ModelRef]:
             continue
         snap = max(snap_dirs, key=lambda d: d.stat().st_mtime)
         config = snap / "config.json"
+        shards = sorted(snap.glob("*.safetensors"))
+        if not shards:
+            for g in sorted(snap.glob("*.gguf")):
+                if "mmproj" in g.name.lower():
+                    continue
+                try:
+                    card, _ = gguf_mod.read_gguf(g, with_tokenizer=False)
+                except Exception:
+                    continue
+                key = str(g.resolve())
+                gref = ModelRef(
+                    id=f"gguf:{key}",
+                    name=g.stem,
+                    source="gguf",
+                    path=key,
+                    fmt="gguf",
+                    backends=["gguf"],
+                    tokenizer_available=True,
+                )
+                _fill_from_card(gref, card)
+                gref.deep = False
+                out.append(gref)
+            continue
         if not config.is_file():
             continue
         try:
-            cfg = json.loads(config.read_text())
+            cfg = json.loads(config.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
-        shards = sorted(snap.glob("*.safetensors"))
-        if not shards:
             continue
         params = 0
         weight_bytes = 0
@@ -300,7 +339,7 @@ def scan_hf_cache(root: Path | None = None) -> list[ModelRef]:
             p, b = safetensors_summary(shard)
             params += p
             weight_bytes += b
-        name = repo.name[len("models--"):].replace("--", "/")
+        name = repo.name[len("models--") :].replace("--", "/")
         ref = ModelRef(
             id=f"hf:{name}",
             name=name,
@@ -313,7 +352,12 @@ def scan_hf_cache(root: Path | None = None) -> list[ModelRef]:
             n_layers=int(cfg.get("num_hidden_layers") or cfg.get("n_layer") or 0),
             hidden_size=int(cfg.get("hidden_size") or cfg.get("n_embd") or 0),
             n_heads=int(cfg.get("num_attention_heads") or cfg.get("n_head") or 0),
-            n_kv_heads=int(cfg.get("num_key_value_heads") or cfg.get("num_attention_heads") or cfg.get("n_head") or 0),
+            n_kv_heads=int(
+                cfg.get("num_key_value_heads")
+                or cfg.get("num_attention_heads")
+                or cfg.get("n_head")
+                or 0
+            ),
             context_length=int(cfg.get("max_position_embeddings") or cfg.get("n_positions") or 0),
             vocab_size=int(cfg.get("vocab_size") or 0),
             backends=["transformers"],
@@ -321,7 +365,9 @@ def scan_hf_cache(root: Path | None = None) -> list[ModelRef]:
             tokenizer_available=(snap / "tokenizer.json").is_file()
             or (snap / "tokenizer.model").is_file(),
         )
-        ref.head_dim = int(cfg.get("head_dim") or (ref.hidden_size // ref.n_heads if ref.n_heads else 0))
+        ref.head_dim = int(
+            cfg.get("head_dim") or (ref.hidden_size // ref.n_heads if ref.n_heads else 0)
+        )
         dtype = str(cfg.get("torch_dtype") or cfg.get("dtype") or "")
         ref.quant = dtype.replace("torch.", "") or ""
         ref.extra["has_chat_template"] = bool(
@@ -382,6 +428,7 @@ def _walk_gguf(base: Path, max_depth: int):
 def probe_servers(timeout: float = 0.6) -> list[dict]:
     """Which inference servers are listening right now?"""
     import urllib.request
+
     found = []
     for kind, url in COMMON_SERVERS:
         try:
@@ -442,7 +489,9 @@ def scan_all(extra_dirs: Iterable[str] | None = None, include_servers: bool = Tr
         "roots": {
             "ollama": str(ollama_root()),
             "huggingface": str(hf_cache_root()),
-            "scan_dirs": [str(Path(os.path.expanduser(d))) for d in (extra_dirs or DEFAULT_SCAN_DIRS)],
+            "scan_dirs": [
+                str(Path(os.path.expanduser(d))) for d in (extra_dirs or DEFAULT_SCAN_DIRS)
+            ],
         },
         "totals": {
             "count": len(unique),

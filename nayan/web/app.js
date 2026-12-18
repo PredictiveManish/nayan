@@ -15,6 +15,7 @@ const state = {
   tokMode: "mine",
   afterRunTab: null,
   onboarded: false,
+  deepAvailable: true,
   running: false,
   abort: null,
 };
@@ -77,11 +78,13 @@ async function boot() {
     const health = await api("/api/health");
     ver = health.version;
     $("#version").textContent = "v" + ver;
+    if (health.deep_available !== undefined) state.deepAvailable = !!health.deep_available;
   } catch (e) { /* server may be older */ }
   window.__VERSION__ = ver;
   $("#stamp").textContent = "nayan " + ver + " · built " +
     new Date().toISOString().slice(0, 16).replace("T", " ");
   await loadModels();
+  renderEmptyState();
   wire();
 }
 
@@ -105,11 +108,18 @@ function renderSidebar(data) {
 
   if (!state.models.length) {
     const p = el("div", "note");
-    p.textContent = "No models found. Use “Get a model”, or run `nayan scan` after pointing it at your model folder.";
+    p.textContent = "No models found yet. Download the starter model or open Get a model.";
     list.appendChild(p);
+    $("#empty-state").hidden = false;
+    $("#work").hidden = true;
+    renderEmptyState();
   }
 
-  const groups = { hf: "Deep view available", ollama: "Ollama", gguf: "GGUF files" };
+  const groups = {
+    hf: state.deepAvailable ? "Deep view available" : "Hugging Face (needs nayan[deep])",
+    ollama: "Ollama",
+    gguf: "GGUF files",
+  };
   for (const key of ["hf", "ollama", "gguf"]) {
     const items = state.models.filter(m => m.source === key);
     if (!items.length) continue;
@@ -164,6 +174,14 @@ async function selectModel(id) {
   state.model = id;
   state.trace = null;
   state.live = null;
+  state.mineTokens = null;
+  state.mineText = null;
+  state.lastError = null;
+  state.step = 0;
+  state.selLayer = 0;
+  W.map = null; W.tensor = null; W.data = null; W.err = null;
+  W.token = null; W.tokenData = null; W.block = 0; W.loading = false;
+  G.options = []; G.answered = false; G.picked = null;
   document.querySelectorAll(".model-item").forEach(n => n.classList.remove("active"));
   document.querySelectorAll(".model-item").forEach(n => {
     const name = n.querySelector(".mi-name");
@@ -480,6 +498,11 @@ function emptyPanel(view, title, why, opts) {
 
   // 3. this tab needs layers the current lens cannot see
   if (opts.needDeep && !isDeepModel()) {
+    if (!state.deepAvailable) {
+      p.appendChild(el("div", "note",
+        "PyTorch is not installed in this environment. Install it with `pip install \"nayan[deep]\"` " +
+        "to inspect per-head attention and the logit lens."));
+    }
     p.appendChild(el("div", "note",
       "Attention, the residual stream and the logit lens live inside the model's own tensors. " +
       "Ollama runs the model in another process and only hands back text, so those numbers do " +
@@ -594,6 +617,32 @@ function renderGlossary(filter) {
   }
 }
 
+function renderEmptyState() {
+  const box = $("#empty-state");
+  if (!box || state.models.length) return;
+  box.innerHTML = "";
+  if (!state.onboarded) {
+    box.appendChild(onboardingCard());
+    return;
+  }
+  const p = el("div", "panel empty-panel");
+  p.appendChild(el("h3", "", "No models found on this machine"));
+  p.appendChild(el("div", "note",
+    "Download the 257 MB starter model, search Hugging Face / Ollama, or rescan after adding a GGUF file."));
+  const row = el("div", "empty-actions");
+  const dl = el("button", "btn btn-primary btn-sm", "Download starter model (257 MB)");
+  dl.onclick = () => downloadTwin("hf:HuggingFaceTB/SmolLM2-135M-Instruct", dl);
+  row.appendChild(dl);
+  const open = el("button", "btn btn-sm", "Search Hub / Pull Ollama");
+  open.onclick = () => { $("#drawer").hidden = false; };
+  row.appendChild(open);
+  const rescan = el("button", "btn btn-ghost btn-sm", "Rescan");
+  rescan.onclick = () => loadModels().then(() => toast("scan complete"));
+  row.appendChild(rescan);
+  p.appendChild(row);
+  box.appendChild(p);
+}
+
 function onboardingCard() {
   const p = el("div", "panel onboard");
   p.innerHTML = "<h3>First time here? Three steps.</h3>" +
@@ -607,11 +656,21 @@ function onboardingCard() {
   const haveModel = !!state.model;
   s1.innerHTML = "<span class='onum'>1</span><div><b>Get a model</b><span>" +
     (haveModel ? "Selected: <code>" + esc(state.model) + "</code>"
-               : "No model yet. A 257 MB one runs on any laptop, no GPU.") + "</span></div>";
+               : "No model yet. A 257 MB starter runs on CPU with no GPU.") + "</span></div>";
   if (!haveModel) {
+    const acts = el("div", "empty-actions");
     const b = el("button", "btn btn-primary btn-sm", "Download a starter model (257 MB)");
     b.onclick = () => downloadTwin("hf:HuggingFaceTB/SmolLM2-135M-Instruct", b);
-    s1.appendChild(b);
+    acts.appendChild(b);
+    const more = el("button", "btn btn-sm", "Search Hub / Ollama");
+    more.onclick = () => { $("#drawer").hidden = false; };
+    acts.appendChild(more);
+    s1.appendChild(acts);
+    if (!state.deepAvailable) {
+      s1.appendChild(el("div", "note",
+        "Note: running Hugging Face weights locally needs PyTorch (pip install \"nayan[deep]\"). " +
+        "Without it, use Ollama or a .gguf file for tokens, memory and weights."));
+    }
   }
   steps.appendChild(s1);
 
@@ -621,6 +680,8 @@ function onboardingCard() {
     "<span>One click, and every step it takes is recorded.</span></div>";
   const runB = el("button", "btn btn-sm", "Try: \"The capital of France is\"");
   runB.onclick = () => {
+    if (!state.model) { toast("get or select a model in step 1 first"); return; }
+    if (!canRun()) { toast("a bare .gguf cannot generate; switch to an Ollama or HF model"); return; }
     $("#prompt").value = "The capital of France is";
     $("#p-tokens").value = "";
     $("#p-temp").value = "0";
@@ -643,7 +704,8 @@ function onboardingCard() {
   done.onclick = () => {
     state.onboarded = true;
     try { localStorage.setItem("nayan-onboarded", "1"); } catch (e) {}
-    renderView();
+    if (state.models.length) renderView();
+    else renderEmptyState();
   };
   const row = el("div", "empty-actions");
   row.appendChild(done);
@@ -1034,8 +1096,12 @@ async function viewTokens(view, tr) {
 
   if (!tokens || !tokens.length) {
     head.appendChild(el("div", "note",
-      "Type in the prompt box above. Tokenisation happens as you run, and instantly for the " +
-      "prompt alone once a model is selected."));
+      "Type in the prompt box above to tokenise it immediately."));
+    const row = el("div", "empty-actions");
+    const b = el("button", "btn btn-primary btn-sm", "Use default prompt");
+    b.onclick = () => { $("#prompt").value = "The capital of France is"; renderView(); };
+    row.appendChild(b);
+    head.appendChild(row);
     view.appendChild(head);
     return;
   }
@@ -1467,11 +1533,26 @@ async function selectTensor(name) {
 
 function viewWeights(view) {
   if (!weightsSupported()) {
-    const p = el("div", "panel");
+    const p = el("div", "panel empty-panel");
     p.innerHTML = "<h3>The numbers inside the file</h3>" +
       "<div class='note'>This view opens a GGUF file and decodes its weights. It works for " +
       "<code>gguf:</code> and <code>ollama:</code> models - a Hugging Face repo or a cloud " +
       "endpoint keeps its weights somewhere nayan cannot read.</div>";
+    const ggufs = state.models.filter(m => m.id.startsWith("gguf:") || m.id.startsWith("ollama:"));
+    const row = el("div", "empty-actions");
+    for (const gm of ggufs.slice(0, 3)) {
+      const b = el("button", "btn btn-sm", "Open " + gm.name);
+      b.onclick = () => selectModel(gm.id);
+      row.appendChild(b);
+    }
+    const dl = el("button", "btn btn-primary btn-sm", "Get a GGUF model");
+    dl.onclick = () => {
+      $("#drawer").hidden = false;
+      const q = $("#dl-query");
+      if (q && !q.value) q.value = "gguf";
+    };
+    row.appendChild(dl);
+    p.appendChild(row);
     view.appendChild(p);
     return;
   }
@@ -1802,12 +1883,14 @@ function viewDecision(view, tr) {
     game.appendChild(opts);
     if (G.answered) {
       const verdict = el("div", "verdict");
-      const hit = G.options[G.picked] && G.options[G.picked].chosen;
+      const pickedOpt = G.options[G.picked];
+      const winnerOpt = G.options.find(o => o.chosen);
+      const hit = !!(pickedOpt && pickedOpt.chosen);
       verdict.className = "verdict " + (hit ? "good" : "bad");
       verdict.textContent = hit
-        ? "Right - that was the model's choice. It gave it " + fmtPct(G.options[G.picked].prob) + "."
-        : "It picked " + JSON.stringify(G.options.find(o => o.chosen).text) +
-          " at " + fmtPct(G.options.find(o => o.chosen).prob) + ".";
+        ? "Right - that was the model's choice. It gave it " + fmtPct(pickedOpt.prob) + "."
+        : "It picked " + JSON.stringify(winnerOpt ? winnerOpt.text : "?") +
+          " at " + fmtPct(winnerOpt ? winnerOpt.prob : null) + ".";
       game.appendChild(verdict);
       const next = el("button", "btn btn-sm", "Next round");
       next.onclick = () => startGuess(Math.floor(Math.random() * steps.length), steps);
@@ -2051,13 +2134,12 @@ async function renderMemoryEstimate(view, card) {
 
 /* ---- ledger ---- */
 function viewLedger(view, tr) {
-  const p = el("div", "panel");
-  p.innerHTML = "<h3>Raw ledger <span class='sub'>every recorded field, nothing hidden</span></h3>";
   if (!tr) {
-    p.appendChild(el("div", "note", "Run a prompt to record a ledger."));
-    view.appendChild(p);
+    emptyPanel(view, "Raw ledger", "Every recorded field, nothing hidden. Run a prompt to record a trace ledger.", { offerRun: true });
     return;
   }
+  const p = el("div", "panel");
+  p.innerHTML = "<h3>Raw ledger <span class='sub'>every recorded field, nothing hidden</span></h3>";
   const json = JSON.stringify(tr, null, 2);
   const pre = el("pre");
   pre.className = "formula";

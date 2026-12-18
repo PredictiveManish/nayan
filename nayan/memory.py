@@ -17,9 +17,17 @@ from dataclasses import dataclass, field
 from typing import Any
 
 DTYPE_BYTES = {
-    "fp32": 4, "f32": 4, "float32": 4,
-    "fp16": 2, "f16": 2, "float16": 2, "bf16": 2, "bfloat16": 2,
-    "q8_0": 1, "int8": 1, "fp8": 1,
+    "fp32": 4,
+    "f32": 4,
+    "float32": 4,
+    "fp16": 2,
+    "f16": 2,
+    "float16": 2,
+    "bf16": 2,
+    "bfloat16": 2,
+    "q8_0": 1,
+    "int8": 1,
+    "fp8": 1,
 }
 
 MB = 1024 * 1024
@@ -90,8 +98,13 @@ class Pool:
     pct: float = 0.0
 
     def to_dict(self) -> dict:
-        return {"name": self.name, "bytes": self.bytes, "human": human(self.bytes),
-                "detail": self.detail, "pct": round(self.pct, 2)}
+        return {
+            "name": self.name,
+            "bytes": self.bytes,
+            "human": human(self.bytes),
+            "detail": self.detail,
+            "pct": round(self.pct, 2),
+        }
 
 
 @dataclass
@@ -124,10 +137,30 @@ class MemoryReport:
     def pools(self) -> list[Pool]:
         total = max(self.total_bytes, 1)
         pools = [
-            Pool("weights", self.weights_bytes, "model file, resident", 100 * self.weights_bytes / total),
-            Pool("kv cache", self.kv_bytes, f"{self.seq_len} tokens x {human(self.kv_bytes_per_token)}", 100 * self.kv_bytes / total),
-            Pool("activations", self.activation_bytes, "forward-pass scratch", 100 * self.activation_bytes / total),
-            Pool("overhead", self.overhead_bytes, "runtime + graph buffers", 100 * self.overhead_bytes / total),
+            Pool(
+                "weights",
+                self.weights_bytes,
+                "model file, resident",
+                100 * self.weights_bytes / total,
+            ),
+            Pool(
+                "kv cache",
+                self.kv_bytes,
+                f"{self.seq_len} tokens x {human(self.kv_bytes_per_token)}",
+                100 * self.kv_bytes / total,
+            ),
+            Pool(
+                "activations",
+                self.activation_bytes,
+                "forward-pass scratch",
+                100 * self.activation_bytes / total,
+            ),
+            Pool(
+                "overhead",
+                self.overhead_bytes,
+                "runtime + graph buffers",
+                100 * self.overhead_bytes / total,
+            ),
         ]
         return pools
 
@@ -161,12 +194,18 @@ class MemoryReport:
                 "total": human(self.total_bytes),
                 "rss": human(self.rss_bytes) if self.rss_bytes else None,
                 "kv_per_token": human(self.kv_bytes_per_token),
-                "kv_at_ctx": human(kv_cache_bytes(self.n_layers, self.n_kv_heads, self.head_dim, self.ctx_len, self.kv_dtype)),
+                "kv_at_ctx": human(
+                    kv_cache_bytes(
+                        self.n_layers, self.n_kv_heads, self.head_dim, self.ctx_len, self.kv_dtype
+                    )
+                ),
             },
         }
 
 
-def estimate_gguf(card, seq_len: int, ctx_len: int | None = None, kv_dtype: str = "fp16") -> MemoryReport:
+def estimate_gguf(
+    card, seq_len: int, ctx_len: int | None = None, kv_dtype: str = "fp16"
+) -> MemoryReport:
     """Memory accounting for a GGUF file, straight from its tensor table."""
     ctx_len = ctx_len or card.context_length or seq_len
     bpe = DTYPE_BYTES.get(kv_dtype.lower(), 2)
@@ -272,7 +311,8 @@ def estimate_torch(model, seq_len: int, ctx_len: int | None = None) -> MemoryRep
     )
     rep.per_layer_kv = [
         {
-            "layer": i, "bytes": 2 * n_kv_heads * head_dim * bpe * seq_len,
+            "layer": i,
+            "bytes": 2 * n_kv_heads * head_dim * bpe * seq_len,
             "k_bytes": n_kv_heads * head_dim * bpe * seq_len,
             "v_bytes": n_kv_heads * head_dim * bpe * seq_len,
             "shape": [n_kv_heads, seq_len, head_dim],
@@ -294,10 +334,16 @@ def _activation_estimate(hidden: int, seq_len: int, bpe: int) -> int:
 def _role(name: str) -> str:
     n = name
     for needle, role in (
-        ("embed_tokens", "embedding"), ("wte", "embedding"),
+        ("embed_tokens", "embedding"),
+        ("wte", "embedding"),
         ("lm_head", "lm_head"),
-        ("q_proj", "attn.q"), ("k_proj", "attn.k"), ("v_proj", "attn.v"), ("o_proj", "attn.out"),
-        ("gate_proj", "mlp.gate"), ("up_proj", "mlp.up"), ("down_proj", "mlp.down"),
+        ("q_proj", "attn.q"),
+        ("k_proj", "attn.k"),
+        ("v_proj", "attn.v"),
+        ("o_proj", "attn.out"),
+        ("gate_proj", "mlp.gate"),
+        ("up_proj", "mlp.up"),
+        ("down_proj", "mlp.down"),
         ("norm", "norm"),
     ):
         if needle in n:
@@ -309,6 +355,7 @@ def rss_bytes() -> int | None:
     """Resident memory of this process, if psutil is available."""
     try:
         import psutil  # type: ignore
+
         return int(psutil.Process().memory_info().rss)
     except Exception:
         return None
@@ -316,11 +363,20 @@ def rss_bytes() -> int | None:
 
 def from_card(card: dict[str, Any], seq_len: int, kv_dtype: str = "fp16") -> MemoryReport:
     """Rebuild a report from a serialised model card (used by the API)."""
+
     class _C:
         pass
+
     c = _C()
-    for k in ("n_layers", "n_kv_heads", "head_dim", "params", "tensor_bytes",
-              "context_length", "n_heads"):
+    for k in (
+        "n_layers",
+        "n_kv_heads",
+        "head_dim",
+        "params",
+        "tensor_bytes",
+        "context_length",
+        "n_heads",
+    ):
         setattr(c, k, card.get(k) or 0)
     c.tensors_by_role = lambda: card.get("tensors_by_role", {})
     rep = estimate_gguf(c, seq_len, card.get("context_length"), kv_dtype)

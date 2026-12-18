@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="nayan-token" content="__NAYAN_TOKEN__">
 <title>nayan - see inside a language model</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ctext y='14' font-size='14'%3E%E2%97%A7%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css?v=1.1.1">
 </head>
 <body>
@@ -13,7 +14,7 @@
   <div class="brand">
     <span class="logo">◧</span>
     <span class="name">nayan</span>
-    <span class="ver" id="version">v0.1.0</span>
+    <span class="ver" id="version">v1.1.1</span>
   </div>
   <div class="topbar-mid">
     <select id="model-select" class="model-select" aria-label="model"></select>
@@ -38,12 +39,7 @@
   </aside>
 
   <section class="stage">
-    <div id="empty-state" class="empty">
-      <h1>Nothing loaded yet</h1>
-      <p>Pick a model on the left, or pull one:
-        <code>nayan download ollama llama3.2:3b</code>
-      </p>
-    </div>
+    <div id="empty-state" class="empty"></div>
 
     <div id="work" hidden>
       <div id="card-strip" class="card-strip"></div>
@@ -52,7 +48,7 @@
         <div class="run-note">A bare <code>.gguf</code> can be read and measured here - tokens,
           weights and memory - but running it needs Ollama or a llama.cpp server.
           <span class="dim">Serve it, then open <code>ollama:&lt;name&gt;</code> to run prompts.</span></div>
-        <textarea id="prompt" rows="2" placeholder="Ask the model something - every step it takes will be recorded."></textarea>
+        <textarea id="prompt" rows="2" placeholder="Ask the model something - every step it takes will be recorded.">The capital of France is</textarea>
         <div class="controls">
           <label title="blank or 0 = generate until the model stops on its own">max tokens
             <input id="p-tokens" type="number" value="" min="0" max="100000" placeholder="auto"></label>

@@ -15,9 +15,22 @@ APP = Path(__file__).resolve().parent.parent / "nayan" / "web" / "app.js"
 
 # things that hold model output, user input, filenames or server messages
 RISKY = (
-    ".text", ".token", ".piece", ".name", ".message", ".error", ".detail",
-    ".title", ".prompt", ".output_text", ".rendered_prompt", ".label",
-    ".description", ".why", ".dtype", ".architecture",
+    ".text",
+    ".token",
+    ".piece",
+    ".name",
+    ".message",
+    ".error",
+    ".detail",
+    ".title",
+    ".prompt",
+    ".output_text",
+    ".rendered_prompt",
+    ".label",
+    ".description",
+    ".why",
+    ".dtype",
+    ".architecture",
 )
 
 # markers that mean "we are writing markup on purpose, from constants"
@@ -52,7 +65,7 @@ def _statements(src: str):
         if end == -1:
             end = min(len(src), m.end() + 4000)
         line = src[: m.start()].count("\n") + 1
-        yield line, src[m.start():end]
+        yield line, src[m.start() : end]
 
 
 @pytest.fixture(scope="module")
@@ -98,7 +111,7 @@ def test_esc_handles_every_dangerous_character(source):
     start = source.find("const esc = (s) =>")
     assert start != -1, "esc() not found in app.js"
     # take a window: the body contains ';' inside the entities themselves
-    body = source[start:start + 400]
+    body = source[start : start + 400]
     for ch, entity in (("&", "amp"), ("<", "lt"), (">", "gt"), ('"', "quot"), ("'", "#39")):
         assert entity in body, f"esc() does not escape {ch!r}"
 
@@ -112,8 +125,7 @@ def test_no_raw_html_sinks(source):
 def test_token_header_is_sent_on_every_api_call(source):
     """A fetch that forgets the token is a broken feature waiting to happen."""
     # api() merges the header into opts, so its own fetch passes opts along
-    assert "authHeaders(opts.headers)" in source, \
-        "api() no longer merges the session token"
+    assert "authHeaders(opts.headers)" in source, "api() no longer merges the session token"
 
     for call in re.findall(r"fetch\(([^;]{0,200})", source):
         ok = "authHeaders" in call or call.strip().startswith("path, opts")

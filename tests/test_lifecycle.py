@@ -50,3 +50,9 @@ def test_reaping_is_idempotent(backend):
     backend._last_used["stub"] = time.time() - 10_000
     assert backend._reap_once() == ["stub"]
     assert backend._reap_once() == []
+
+
+def test_return_memory_is_silent_off_glibc():
+    from nayan.backends.transformers_backend import _return_memory
+
+    _return_memory()

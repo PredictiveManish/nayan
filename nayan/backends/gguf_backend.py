@@ -16,10 +16,18 @@ from ..trace import Capabilities, TokenRecord, Trace
 from .base import Backend, BackendError, EventFn, RunParams
 
 CAPS = Capabilities(
-    attention=False, hidden_states=False, logit_lens=False,
-    kv_tensors=False, kv_estimate=True,
-    logprobs="none", logprobs_k=0, tokenizer="exact",
-    timings=False, memory_rss=False, weights=True, remote=False,
+    attention=False,
+    hidden_states=False,
+    logit_lens=False,
+    kv_tensors=False,
+    kv_estimate=True,
+    logprobs="none",
+    logprobs_k=0,
+    tokenizer="exact",
+    timings=False,
+    memory_rss=False,
+    weights=True,
+    remote=False,
 )
 
 
@@ -41,11 +49,12 @@ class GGUFBackend(Backend):
     @staticmethod
     def _path(model_id: str) -> str:
         if model_id.startswith("gguf:"):
-            return model_id[len("gguf:"):]
+            return model_id[len("gguf:") :]
         return model_id
 
     def _load(self, model_id: str):
         import os
+
         path = os.path.expandvars(os.path.expanduser(self._path(model_id)))
         if not Path(path).is_file():
             raise BackendError(f"no such file: {path}")
@@ -61,6 +70,7 @@ class GGUFBackend(Backend):
 
     def list_models(self) -> list:
         from ..discovery import scan_gguf_files
+
         return scan_gguf_files()
 
     def describe(self, model_id: str) -> dict:
@@ -69,8 +79,10 @@ class GGUFBackend(Backend):
         out["tokenizer_family"] = tok.family if tok else "unknown"
         out["capabilities"] = CAPS.to_dict()
         out["can_generate"] = False
-        out["note"] = ("This file can be tokenised and measured offline. To generate text and "
-                       "watch the decision, serve it with Ollama or llama.cpp.")
+        out["note"] = (
+            "This file can be tokenised and measured offline. To generate text and "
+            "watch the decision, serve it with Ollama or llama.cpp."
+        )
         return out
 
     def tokenize(self, model_id: str, text: str) -> list[TokenRecord]:
@@ -79,19 +91,32 @@ class GGUFBackend(Backend):
             raise BackendError(f"{model_id} carries no tokenizer vocabulary")
         out = []
         for i, rec in enumerate(tok.explain(text)):
-            out.append(TokenRecord(
-                index=i, id=rec["id"], text=rec["text"], piece=rec["piece"],
-                bytes=rec["bytes"], n_bytes=rec["n_bytes"], special=rec["special"],
-                type=rec["type"], offset=rec["offset"],
-            ))
+            out.append(
+                TokenRecord(
+                    index=i,
+                    id=rec["id"],
+                    text=rec["text"],
+                    piece=rec["piece"],
+                    bytes=rec["bytes"],
+                    n_bytes=rec["n_bytes"],
+                    special=rec["special"],
+                    type=rec["type"],
+                    offset=rec["offset"],
+                )
+            )
         return out
 
     def memory(self, model_id: str, seq_len: int, kv_dtype: str = "fp16") -> dict:
         card, _ = self._load(model_id)
         return estimate_gguf(card, seq_len, kv_dtype=kv_dtype).to_dict()
 
-    def run(self, model_id: str, prompt: str, params: RunParams | None = None,
-            on_event: EventFn | None = None) -> Trace:
+    def run(
+        self,
+        model_id: str,
+        prompt: str,
+        params: RunParams | None = None,
+        on_event: EventFn | None = None,
+    ) -> Trace:
         raise BackendError(
             "nayan cannot generate from a bare .gguf file: that needs a runtime. "
             "Either start Ollama (`ollama serve`, then `ollama create name -f Modelfile`), "

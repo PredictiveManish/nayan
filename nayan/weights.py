@@ -37,9 +37,19 @@ from .gguf import GGML_TYPES, ModelCard, TensorInfo, read_gguf
 # Types this module can turn into numbers. Everything else reports a notice
 # instead of inventing values.
 DECODABLE = {
-    "F32", "F16", "BF16",
-    "Q4_0", "Q4_1", "Q5_0", "Q5_1", "Q8_0",
-    "Q2_K", "Q3_K", "Q4_K", "Q5_K", "Q6_K",
+    "F32",
+    "F16",
+    "BF16",
+    "Q4_0",
+    "Q4_1",
+    "Q5_0",
+    "Q5_1",
+    "Q8_0",
+    "Q2_K",
+    "Q3_K",
+    "Q4_K",
+    "Q5_K",
+    "Q6_K",
 }
 
 # Types whose codes are meaningful to display (the quantised ones).
@@ -120,8 +130,7 @@ def _get_scale_min_k4(j: int, q: bytes) -> tuple[int, int]:
     """llama.cpp's packed 6-bit scale/min unpacking for Q4_K / Q5_K."""
     if j < 4:
         return q[j] & 63, q[j + 4] & 63
-    return ((q[j + 4] & 0x0F) | ((q[j - 4] >> 6) << 4),
-            (q[j + 4] >> 4) | ((q[j] >> 6) << 4))
+    return ((q[j + 4] & 0x0F) | ((q[j - 4] >> 6) << 4), (q[j + 4] >> 4) | ((q[j] >> 6) << 4))
 
 
 def _dec_q2_k(b: bytes) -> tuple[list[float], list[int]]:
@@ -137,13 +146,15 @@ def _dec_q2_k(b: bytes) -> tuple[list[float], list[int]]:
     for _n in range(0, 256, 128):
         shift = 0
         for _j in range(4):
-            sc = scales[is_]; is_ += 1
+            sc = scales[is_]
+            is_ += 1
             dl, ml = _f32(d * (sc & 0x0F)), _f32(dmin * (sc >> 4))
             for l in range(16):
                 c = (qs[q + l] >> shift) & 3
                 codes.append(c)
                 values.append(_f32(dl * c - ml))
-            sc = scales[is_]; is_ += 1
+            sc = scales[is_]
+            is_ += 1
             dl, ml = _f32(d * (sc & 0x0F)), _f32(dmin * (sc >> 4))
             for l in range(16):
                 c = (qs[q + 16 + l] >> shift) & 3
@@ -175,7 +186,8 @@ def _dec_q3_k(b: bytes) -> tuple[list[float], list[int]]:
     for _n in range(0, 256, 128):
         shift = 0
         for _j in range(4):
-            dl = _f32(d_all * (scales[is_] - 32)); is_ += 1
+            dl = _f32(d_all * (scales[is_] - 32))
+            is_ += 1
             for l in range(16):
                 c = (qs[q + l] >> shift) & 3
                 # hmask is 32 shared bytes: one bit per weight, selected by m,
@@ -183,7 +195,8 @@ def _dec_q3_k(b: bytes) -> tuple[list[float], list[int]]:
                 hi = 0 if (hmask[l] & m) else 4
                 codes.append(c)
                 values.append(_f32(dl * (c - hi)))
-            dl = _f32(d_all * (scales[is_] - 32)); is_ += 1
+            dl = _f32(d_all * (scales[is_] - 32))
+            is_ += 1
             for l in range(16):
                 c = (qs[q + 16 + l] >> shift) & 3
                 hi = 0 if (hmask[l + 16] & m) else 4
@@ -265,10 +278,14 @@ def _dec_q6_k(b: bytes) -> tuple[list[float], list[int]]:
             c2 = ((ql[qo + l + 32] & 0x0F) | (((qh[ho + l] >> 2) & 3) << 4)) - 32
             c3 = ((ql[qo + l] >> 4) | (((qh[ho + l] >> 4) & 3) << 4)) - 32
             c4 = ((ql[qo + l + 32] >> 4) | (((qh[ho + l] >> 6) & 3) << 4)) - 32
-            values.append(_f32(_f32(d * scales[so + is_ + 0]) * c1)); codes.append(c1 + 32)
-            values.append(_f32(_f32(d * scales[so + is_ + 2]) * c2)); codes.append(c2 + 32)
-            values.append(_f32(_f32(d * scales[so + is_ + 4]) * c3)); codes.append(c3 + 32)
-            values.append(_f32(_f32(d * scales[so + is_ + 6]) * c4)); codes.append(c4 + 32)
+            values.append(_f32(_f32(d * scales[so + is_ + 0]) * c1))
+            codes.append(c1 + 32)
+            values.append(_f32(_f32(d * scales[so + is_ + 2]) * c2))
+            codes.append(c2 + 32)
+            values.append(_f32(_f32(d * scales[so + is_ + 4]) * c3))
+            codes.append(c3 + 32)
+            values.append(_f32(_f32(d * scales[so + is_ + 6]) * c4))
+            codes.append(c4 + 32)
         qo += 64
         ho += 32
         so += 8
@@ -292,10 +309,19 @@ def _dec_q6_k(b: bytes) -> tuple[list[float], list[int]]:
 
 
 _DECODERS = {
-    "F32": _dec_f32, "F16": _dec_f16, "BF16": _dec_bf16,
-    "Q4_0": _dec_q4_0, "Q4_1": _dec_q4_1, "Q5_0": _dec_q5_0, "Q5_1": _dec_q5_1,
-    "Q8_0": _dec_q8_0, "Q2_K": _dec_q2_k, "Q3_K": _dec_q3_k,
-    "Q4_K": _dec_q4_k, "Q5_K": _dec_q5_k, "Q6_K": _dec_q6_k,
+    "F32": _dec_f32,
+    "F16": _dec_f16,
+    "BF16": _dec_bf16,
+    "Q4_0": _dec_q4_0,
+    "Q4_1": _dec_q4_1,
+    "Q5_0": _dec_q5_0,
+    "Q5_1": _dec_q5_1,
+    "Q8_0": _dec_q8_0,
+    "Q2_K": _dec_q2_k,
+    "Q3_K": _dec_q3_k,
+    "Q4_K": _dec_q4_k,
+    "Q5_K": _dec_q5_k,
+    "Q6_K": _dec_q6_k,
 }
 
 
@@ -320,11 +346,17 @@ class Window:
 
     def to_dict(self) -> dict:
         return {
-            "name": self.name, "dtype": self.dtype, "shape": self.shape,
-            "total_rows": self.rows, "total_cols": self.cols,
-            "row_ids": self.row_ids, "col_ids": self.col_ids,
-            "values": self.values, "codes": self.codes,
-            "code_levels": self.code_levels, "note": self.note,
+            "name": self.name,
+            "dtype": self.dtype,
+            "shape": self.shape,
+            "total_rows": self.rows,
+            "total_cols": self.cols,
+            "row_ids": self.row_ids,
+            "col_ids": self.col_ids,
+            "values": self.values,
+            "codes": self.codes,
+            "code_levels": self.code_levels,
+            "note": self.note,
             "count": self.rows * self.cols,
         }
 
@@ -336,7 +368,11 @@ class WeightsFile:
         self.path = Path(path)
         self.card, _ = read_gguf(self.path, with_tokenizer=False)
         self._f = open(self.path, "rb")
-        self._mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+        try:
+            self._mm = mmap.mmap(self._f.fileno(), 0, access=mmap.ACCESS_READ)
+        except Exception:
+            self._f.close()
+            raise
         self._by_name = {t.name: t for t in self.card.tensors}
         self._data_start = getattr(self.card, "data_start", 0)
 
@@ -387,12 +423,23 @@ class WeightsFile:
         t = self.tensor(name)
         dtype = t.dtype
         if dtype not in DECODABLE:
-            return Window(name=name, dtype=dtype, shape=t.shape, rows=0, cols=0,
-                          row_ids=[], col_ids=[], values=None, codes=None,
-                          code_levels=0,
-                          note=(f"{dtype} blocks are not decoded here; the numbers are packed "
-                                "with a scheme nayan does not unpack. The table is "
-                                f"{t.nbytes:,} bytes of {dtype}."))
+            return Window(
+                name=name,
+                dtype=dtype,
+                shape=t.shape,
+                rows=0,
+                cols=0,
+                row_ids=[],
+                col_ids=[],
+                values=None,
+                codes=None,
+                code_levels=0,
+                note=(
+                    f"{dtype} blocks are not decoded here; the numbers are packed "
+                    "with a scheme nayan does not unpack. The table is "
+                    f"{t.nbytes:,} bytes of {dtype}."
+                ),
+            )
 
         total_rows = t.shape[1] if len(t.shape) > 1 else 1
         row_len, block, size, stride = self._geometry(t)
@@ -419,23 +466,28 @@ class WeightsFile:
             vals: list[float] = []
             cds: list[int] = []
             for b in range(b1 - b0):
-                blk = self._mm[row_start + b * size: row_start + (b + 1) * size]
+                blk = self._mm[row_start + b * size : row_start + (b + 1) * size]
                 v, c = dec(blk)
                 vals.extend(v)
                 if c:
                     cds.extend(c)
             lo = c0 - start_col
-            values.append([round(v, 6) for v in vals[lo:lo + ncols]])
+            values.append([round(v, 6) for v in vals[lo : lo + ncols]])
             if codes is not None:
-                codes.append(cds[lo:lo + ncols] if cds else [])
+                codes.append(cds[lo : lo + ncols] if cds else [])
 
         levels = _code_levels(dtype)
         return Window(
-            name=name, dtype=dtype, shape=t.shape,
-            rows=total_rows, cols=total_cols,
+            name=name,
+            dtype=dtype,
+            shape=t.shape,
+            rows=total_rows,
+            cols=total_cols,
             row_ids=list(range(r0, r0 + nrows)),
             col_ids=list(range(c0, c0 + ncols)),
-            values=values, codes=codes, code_levels=levels,
+            values=values,
+            codes=codes,
+            code_levels=levels,
         )
 
     def vector(self, name: str, row: int = 0, limit: int = 0) -> list[float]:
@@ -450,7 +502,7 @@ class WeightsFile:
         base = self._data_start + t.offset + row * stride
         out: list[float] = []
         for b in range(b1):
-            v, _ = dec(self._mm[base + b * size: base + (b + 1) * size])
+            v, _ = dec(self._mm[base + b * size : base + (b + 1) * size])
             out.extend(v)
         return out[:n]
 
@@ -476,7 +528,7 @@ class WeightsFile:
         for r in picked:
             row_start = base + r * stride
             for b in range(per_row):
-                blk = self._mm[row_start + b * size: row_start + (b + 1) * size]
+                blk = self._mm[row_start + b * size : row_start + (b + 1) * size]
                 v, c = dec(blk)
                 vals.extend(v)
                 if c:
@@ -495,11 +547,17 @@ class WeightsFile:
         mean = sum(vals) / len(vals)
         var = sum((v - mean) ** 2 for v in vals) / len(vals)
         return {
-            "name": name, "dtype": dtype, "shape": t.shape,
-            "n_bytes": t.nbytes, "n_weights": t.n_elements,
-            "sampled": len(vals), "blocks_sampled": len(picked) * per_row,
-            "min": round(min(vals), 6), "max": round(max(vals), 6),
-            "mean": round(mean, 6), "std": round(math.sqrt(var), 6),
+            "name": name,
+            "dtype": dtype,
+            "shape": t.shape,
+            "n_bytes": t.nbytes,
+            "n_weights": t.n_elements,
+            "sampled": len(vals),
+            "blocks_sampled": len(picked) * per_row,
+            "min": round(min(vals), 6),
+            "max": round(max(vals), 6),
+            "mean": round(mean, 6),
+            "std": round(math.sqrt(var), 6),
             "absmax": round(absmax, 6),
             "zero_fraction": round(sum(1 for v in vals if v == 0) / len(vals), 4),
             "histogram": dict(sorted(hist.items())),
@@ -519,8 +577,11 @@ class WeightsFile:
         for t in self.card.tensors:
             role = _role_of(t.name)
             entry = {
-                "name": t.name, "role": role, "dtype": t.dtype,
-                "shape": t.shape, "bytes": t.nbytes,
+                "name": t.name,
+                "role": role,
+                "dtype": t.dtype,
+                "shape": t.shape,
+                "bytes": t.nbytes,
                 "weights": t.n_elements,
                 "decodable": t.dtype in DECODABLE,
             }
@@ -552,8 +613,7 @@ class WeightsFile:
                 "file_bytes": self.card.file_bytes,
                 "tensor_bytes": self.card.tensor_bytes,
                 "bits_per_weight": round(self.card.bits_per_weight, 3),
-                "decodable_tensors": sum(
-                    1 for t in self.card.tensors if t.dtype in DECODABLE),
+                "decodable_tensors": sum(1 for t in self.card.tensors if t.dtype in DECODABLE),
             },
             "quant_mix": self.card.quant_mix,
         }
@@ -561,9 +621,18 @@ class WeightsFile:
 
 # ---------------------------------------------------------------------------
 _ROLE_ORDER = {
-    "attn.norm": 0, "attn.q": 1, "attn.k": 2, "attn.v": 3, "attn.q_norm": 4,
-    "attn.k_norm": 5, "attn.out": 6, "mlp.norm": 7, "mlp.gate": 8,
-    "mlp.up": 9, "mlp.down": 10, "other": 20,
+    "attn.norm": 0,
+    "attn.q": 1,
+    "attn.k": 2,
+    "attn.v": 3,
+    "attn.q_norm": 4,
+    "attn.k_norm": 5,
+    "attn.out": 6,
+    "mlp.norm": 7,
+    "mlp.gate": 8,
+    "mlp.up": 9,
+    "mlp.down": 10,
+    "other": 20,
 }
 
 
@@ -578,8 +647,16 @@ def _block_index(name: str) -> int | None:
 
 def _code_levels(dtype: str) -> int:
     return {
-        "Q2_K": 4, "Q3_K": 8, "Q4_0": 16, "Q4_1": 16, "Q4_K": 16,
-        "Q5_0": 32, "Q5_1": 32, "Q5_K": 32, "Q6_K": 64, "Q8_0": 256,
+        "Q2_K": 4,
+        "Q3_K": 8,
+        "Q4_0": 16,
+        "Q4_1": 16,
+        "Q4_K": 16,
+        "Q5_0": 32,
+        "Q5_1": 32,
+        "Q5_K": 32,
+        "Q6_K": 64,
+        "Q8_0": 256,
     }.get(dtype, 0)
 
 
@@ -587,11 +664,15 @@ def describe_tensor(name: str, cols: int) -> str:
     """One plain sentence about what a table is for."""
     n = name.lower()
     if "token_embd" in n or "wte" in n:
-        return ("The way in: one row per vocabulary entry. The row for a token id is the "
-                "vector that token becomes before any layer runs.")
+        return (
+            "The way in: one row per vocabulary entry. The row for a token id is the "
+            "vector that token becomes before any layer runs."
+        )
     if "output.weight" in n or "lm_head" in n:
-        return ("The way out: one row per vocabulary entry. The final state is multiplied by "
-                "this table to score every possible next token.")
+        return (
+            "The way out: one row per vocabulary entry. The final state is multiplied by "
+            "this table to score every possible next token."
+        )
     if "attn_q" in n:
         return "Attention query: turns each token's vector into the question it asks of the past."
     if "attn_k" in n:
@@ -607,8 +688,10 @@ def describe_tensor(name: str, cols: int) -> str:
     if "ffn_down" in n or "down_proj" in n:
         return "Feed-forward down: squeezes the wide working space back to model width."
     if "norm" in n:
-        return ("A norm table: one number per column, used to rescale the vector. Small, and "
-                "not quantised, because rescaling must stay exact.")
+        return (
+            "A norm table: one number per column, used to rescale the vector. Small, and "
+            "not quantised, because rescaling must stay exact."
+        )
     if "rope" in n:
         return "Rotary position frequencies."
     return f"A table of {cols:,} numbers per row."

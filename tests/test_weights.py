@@ -63,7 +63,8 @@ def test_window_matches_known_values(wf):
     assert win.dtype == "F32"
     assert win.rows == 64 and win.cols == 64
     assert win.values[0] == pytest.approx(
-        [0.044393, 0.079748, -0.008925, 0.019895, 0.026152], abs=1e-6)
+        [0.044393, 0.079748, -0.008925, 0.019895, 0.026152], abs=1e-6
+    )
 
 
 def test_float_tables_carry_no_codes(wf):
@@ -84,7 +85,8 @@ def test_quantised_window_and_codes(q4):
     assert win.dtype == "Q4_0"
     assert win.rows == 288 and win.cols == 288
     assert win.values[0] == pytest.approx(
-        [0.042236, -0.063354, 0.073914, 0.010559, -0.021118], abs=1e-6)
+        [0.042236, -0.063354, 0.073914, 0.010559, -0.021118], abs=1e-6
+    )
     assert win.code_levels == 16
     assert win.codes[0] == [12, 2, 15, 9, 6]
 
@@ -165,12 +167,18 @@ def test_unknown_tensor_raises(wf):
 # cross-check every decoder against the reference implementation
 # ---------------------------------------------------------------------------
 QTYPES = [
-    ("F32", 0, 1, 4, ()), ("F16", 1, 1, 2, ()), ("BF16", 30, 1, 2, ()),
-    ("Q4_0", 2, 32, 18, (0,)), ("Q4_1", 3, 32, 20, (0, 2)),
-    ("Q5_0", 6, 32, 22, (0,)), ("Q5_1", 7, 32, 24, (0, 2)),
+    ("F32", 0, 1, 4, ()),
+    ("F16", 1, 1, 2, ()),
+    ("BF16", 30, 1, 2, ()),
+    ("Q4_0", 2, 32, 18, (0,)),
+    ("Q4_1", 3, 32, 20, (0, 2)),
+    ("Q5_0", 6, 32, 22, (0,)),
+    ("Q5_1", 7, 32, 24, (0, 2)),
     ("Q8_0", 8, 32, 34, (0,)),
-    ("Q2_K", 10, 256, 84, (80, 82)), ("Q3_K", 11, 256, 110, (108,)),
-    ("Q4_K", 12, 256, 144, (0, 2)), ("Q5_K", 13, 256, 176, (0, 2)),
+    ("Q2_K", 10, 256, 84, (80, 82)),
+    ("Q3_K", 11, 256, 110, (108,)),
+    ("Q4_K", 12, 256, 144, (0, 2)),
+    ("Q5_K", 13, 256, 176, (0, 2)),
     ("Q6_K", 14, 256, 210, (208,)),
 ]
 
@@ -184,12 +192,13 @@ def test_decoder_matches_reference(name, enum, bs, nbytes, scales):
     rnd = random.Random(11)
     for _ in range(3):
         block = bytearray(rnd.getrandbits(8) for _ in range(nbytes))
-        for off in scales:                      # keep the fp16 scale factors sane
+        for off in scales:  # keep the fp16 scale factors sane
             struct.pack_into("<e", block, off, 0.02 + rnd.random() * 0.1)
         block = bytes(block)
 
         mine, _codes = W._DECODERS[name](block)
-        ref = quants.dequantize(np.frombuffer(block, dtype=np.uint8),
-                                quants.GGMLQuantizationType(enum)).astype(float)
+        ref = quants.dequantize(
+            np.frombuffer(block, dtype=np.uint8), quants.GGMLQuantizationType(enum)
+        ).astype(float)
         assert len(mine) == len(ref)
         assert mine == pytest.approx(list(ref), rel=1e-6, abs=1e-8)

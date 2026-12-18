@@ -4,7 +4,10 @@ import pytest
 
 from nayan.gguf import read_gguf
 from nayan.memory import (
-    estimate_gguf, human, kv_bytes_per_token, kv_cache_bytes,
+    estimate_gguf,
+    human,
+    kv_bytes_per_token,
+    kv_cache_bytes,
 )
 
 
@@ -65,4 +68,4 @@ def test_gqa_note_is_present(tiny_gguf):
 def test_human_readable():
     assert human(0) == "0 B"
     assert human(1536) == "1.50 KB"
-    assert human(2 * 1024 ** 3).endswith("GB")
+    assert human(2 * 1024**3).endswith("GB")

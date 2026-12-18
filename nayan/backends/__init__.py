@@ -13,8 +13,14 @@ from __future__ import annotations
 from .base import Backend, BackendError, RunParams, capabilities_table
 
 __all__ = [
-    "Backend", "BackendError", "RunParams", "capabilities_table",
-    "open_backend", "backend_for", "list_backends", "BackendRegistry",
+    "Backend",
+    "BackendError",
+    "RunParams",
+    "capabilities_table",
+    "open_backend",
+    "backend_for",
+    "list_backends",
+    "BackendRegistry",
 ]
 
 
@@ -30,15 +36,19 @@ class BackendRegistry:
             return self._instances[kind]
         if kind == "transformers":
             from .transformers_backend import TransformersBackend
+
             be: Backend = TransformersBackend()
         elif kind == "ollama":
             from .ollama_backend import OllamaBackend
+
             be = OllamaBackend()
         elif kind == "gguf":
             from .gguf_backend import GGUFBackend
+
             be = GGUFBackend()
         elif kind.startswith("cloud"):
             from .cloud_backend import CloudBackend
+
             provider = kind.split(":", 1)[1] if ":" in kind else "openai"
             be = CloudBackend(provider=provider)
         else:
@@ -67,13 +77,14 @@ def backend_for(model_id: str) -> str:
         parts = model_id.split(":", 2)
         return f"cloud:{parts[1]}" if len(parts) > 2 else "cloud:openai"
     if model_id.startswith("gguf:"):
-        return "gguf"            # readable offline: tokenizer + memory, no generation
+        return "gguf"  # readable offline: tokenizer + memory, no generation
     return "transformers"
 
 
 def list_backends(probe: bool = True) -> list[dict]:
     """Every backend, whether it is usable right now, and why not."""
     from .. import config as cfg
+
     out = []
     for kind, label in (
         ("transformers", "Deep (local weights)"),
@@ -82,11 +93,15 @@ def list_backends(probe: bool = True) -> list[dict]:
     ):
         be = open_backend(kind)
         ok = be.available() if probe else None
-        out.append({
-            "kind": kind, "label": label, "available": ok,
-            "reason": None if ok else getattr(be, "unavailable_reason", ""),
-            "capabilities": be.capabilities.to_dict(),
-        })
+        out.append(
+            {
+                "kind": kind,
+                "label": label,
+                "available": ok,
+                "reason": None if ok else getattr(be, "unavailable_reason", ""),
+                "capabilities": be.capabilities.to_dict(),
+            }
+        )
     for p in cfg.masked_providers():
         kind = f"cloud:{p['name']}"
         try:
@@ -98,10 +113,15 @@ def list_backends(probe: bool = True) -> list[dict]:
             reason = None if ok else getattr(be, "unavailable_reason", "")
         except BackendError as exc:
             ok, reason = False, str(exc)
-        out.append({
-            "kind": kind, "label": p["label"] if p["local"] else f"{p['label']} (cloud)",
-            "available": ok,
-            "reason": reason, "capabilities": be.capabilities.to_dict(),
-            "configured": p["configured"], "base_url": p["base_url"],
-        })
+        out.append(
+            {
+                "kind": kind,
+                "label": p["label"] if p["local"] else f"{p['label']} (cloud)",
+                "available": ok,
+                "reason": reason,
+                "capabilities": be.capabilities.to_dict(),
+                "configured": p["configured"],
+                "base_url": p["base_url"],
+            }
+        )
     return out

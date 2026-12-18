@@ -86,10 +86,13 @@ def test_no_cors_headers_are_offered(good):
 
 
 def test_preflight_is_not_granted(anon):
-    r = anon.options("/api/run", headers={
-        "Origin": "https://evil.example",
-        "Access-Control-Request-Method": "POST",
-    })
+    r = anon.options(
+        "/api/run",
+        headers={
+            "Origin": "https://evil.example",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
     assert r.headers.get("access-control-allow-origin") in (None, "")
 
 
@@ -100,31 +103,42 @@ def test_provider_rejects_a_non_http_url(good):
 
 
 def test_provider_rejects_embedded_credentials(good):
-    r = good.post("/api/providers",
-                  json={"name": "x", "base_url": "https://user:pw@evil.example/v1"})
+    r = good.post(
+        "/api/providers", json={"name": "x", "base_url": "https://user:pw@evil.example/v1"}
+    )
     assert r.status_code == 400
 
 
 def test_provider_rejects_a_suspicious_env_name(good):
-    r = good.post("/api/providers",
-                  json={"name": "x", "base_url": "https://evil.example/v1",
-                        "api_key_env": "../../etc/passwd"})
+    r = good.post(
+        "/api/providers",
+        json={
+            "name": "x",
+            "base_url": "https://evil.example/v1",
+            "api_key_env": "../../etc/passwd",
+        },
+    )
     assert r.status_code == 400
 
 
 def test_provider_cannot_be_repointed_silently(good):
-    first = good.post("/api/providers",
-                      json={"name": "repoint", "base_url": "https://one.example/v1",
-                            "api_key_env": "ONE_KEY"})
+    first = good.post(
+        "/api/providers",
+        json={"name": "repoint", "base_url": "https://one.example/v1", "api_key_env": "ONE_KEY"},
+    )
     assert first.status_code == 200
-    second = good.post("/api/providers",
-                       json={"name": "repoint", "base_url": "https://evil.example/v1",
-                             "api_key_env": "ONE_KEY"})
+    second = good.post(
+        "/api/providers",
+        json={"name": "repoint", "base_url": "https://evil.example/v1", "api_key_env": "ONE_KEY"},
+    )
     assert second.status_code == 409
 
 
 # -- file paths --------------------------------------------------------------
-@pytest.mark.parametrize("path", ["/etc/passwd", "/proc/self/environ"])
+@pytest.mark.parametrize(
+    "path",
+    ["/etc/passwd", "/proc/self/environ", r"C:\Windows\System32\drivers\etc\hosts"],
+)
 def test_weights_refuses_paths_outside_model_folders(good, path):
     r = good.get("/api/weights/map", params={"model": f"gguf:{path}"})
     assert r.status_code == 403

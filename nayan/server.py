@@ -17,6 +17,7 @@ Endpoints are grouped by what they answer:
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
 import os
 import re
@@ -32,7 +33,14 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from pydantic import BaseModel, Field
 
 from . import __version__, config as cfg, discovery, downloads, weights as weights_mod
-from .backends import BackendError, RunParams, backend_for, capabilities_table, list_backends, open_backend
+from .backends import (
+    BackendError,
+    RunParams,
+    backend_for,
+    capabilities_table,
+    list_backends,
+    open_backend,
+)
 from .gguf import GGUFError, read_gguf
 from .memory import from_card, human
 
@@ -40,8 +48,9 @@ WEB_DIR = Path(__file__).parent / "web"
 TRACE_DIR = Path(os.environ.get("NAYAN_HOME", "~/.nayan")).expanduser() / "traces"
 MAX_TRACES = 200
 
-app = FastAPI(title="nayan", version=__version__,
-              description="See every number inside a language model.")
+app = FastAPI(
+    title="nayan", version=__version__, description="See every number inside a language model."
+)
 
 # ---------------------------------------------------------------------------
 # Security
@@ -78,7 +87,7 @@ class Guard(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         host = request.headers.get("host", "")
-        if host.startswith("["):                      # [::1]:8765
+        if host.startswith("["):  # [::1]:8765
             hostname = host.split("]")[0] + "]"
         else:
             hostname = host.rsplit(":", 1)[0] if ":" in host else host
@@ -136,6 +145,14 @@ class ProviderRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # basics
 # ---------------------------------------------------------------------------
+def _deep_available() -> bool:
+    """Check whether torch + transformers are installed without importing torch."""
+    return (
+        importlib.util.find_spec("torch") is not None
+        and importlib.util.find_spec("transformers") is not None
+    )
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {
@@ -143,6 +160,7 @@ def health() -> dict:
         "version": __version__,
         "time": time.time(),
         "python": os.sys.version.split()[0],
+        "deep_available": _deep_available(),
         "capabilities": capabilities_table(),
     }
 
@@ -173,6 +191,7 @@ def model_card(model: str) -> dict:
             path = model.split(":", 1)[1] if model.startswith("gguf:") else None
             if path is None:
                 from .discovery import ollama_blob_for
+
                 blob = ollama_blob_for(model.split(":", 1)[1])
                 path = str(blob) if blob else None
             if path is None:
@@ -297,15 +316,18 @@ async def run_stream(req: RunRequest) -> StreamingResponse:
             if not task.done():
                 task.cancel()
 
-    return StreamingResponse(gen(), media_type="text/event-stream",
-                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        gen(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 def _save_trace(data: dict) -> None:
     try:
         TRACE_DIR.mkdir(parents=True, exist_ok=True)
         path = TRACE_DIR / f"{data['id']}.json"
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(data), encoding="utf-8")
         old = sorted(TRACE_DIR.glob("*.json"), key=lambda p: p.stat().st_mtime)
         for p in old[:-MAX_TRACES]:
             p.unlink(missing_ok=True)
@@ -320,17 +342,21 @@ def traces(limit: int = 25) -> dict:
     out = []
     for path in sorted(TRACE_DIR.glob("*.json"), key=lambda p: -p.stat().st_mtime)[:limit]:
         try:
-            d = json.loads(path.read_text())
+            d = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        out.append({
-            "id": d.get("id"), "model": d.get("model_name"), "backend": d.get("backend"),
-            "prompt": (d.get("prompt") or "")[:120],
-            "output": (d.get("output_text") or "")[:120],
-            "created_at": d.get("created_at"),
-            "steps": len(d.get("steps") or []),
-            "prefill_ms": (d.get("prefill") or {}).get("duration_ms"),
-        })
+        out.append(
+            {
+                "id": d.get("id"),
+                "model": d.get("model_name"),
+                "backend": d.get("backend"),
+                "prompt": (d.get("prompt") or "")[:120],
+                "output": (d.get("output_text") or "")[:120],
+                "created_at": d.get("created_at"),
+                "steps": len(d.get("steps") or []),
+                "prefill_ms": (d.get("prefill") or {}).get("duration_ms"),
+            }
+        )
     return {"traces": out}
 
 
@@ -339,7 +365,7 @@ def trace_detail(trace_id: str) -> dict:
     path = TRACE_DIR / f"{trace_id}.json"
     if not path.is_file():
         raise HTTPException(404, "no such trace")
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 # ---------------------------------------------------------------------------
@@ -443,7 +469,7 @@ def _within_a_model_dir(path: Path) -> bool:
 def weights_path(model: str) -> str:
     """Resolve a model id to the GGUF file behind it."""
     if model.startswith("gguf:"):
-        path = model[len("gguf:"):]
+        path = model[len("gguf:") :]
     elif model.startswith("ollama:"):
         blob = discovery.ollama_blob_for(model.split(":", 1)[1])
         if blob is None:
@@ -520,22 +546,30 @@ def weights_token(model: str, token_id: int = Query(..., ge=0), limit: int = 64)
         raise HTTPException(404, "this file has no token embedding table")
     name = names[0]
     shape = wf.tensor(name).shape
-    vocab_size = shape[1] if len(shape) > 1 else 0     # rows: one per token
-    dim = shape[0] if shape else 0                     # columns: the vector width
+    vocab_size = shape[1] if len(shape) > 1 else 0  # rows: one per token
+    dim = shape[0] if shape else 0  # columns: the vector width
     if token_id >= vocab_size:
-        raise HTTPException(400, f"token id {token_id} is outside this vocabulary ({vocab_size} rows)")
+        raise HTTPException(
+            400, f"token id {token_id} is outside this vocabulary ({vocab_size} rows)"
+        )
     vec = wf.vector(name, token_id, limit=limit)
     text = None
     try:
         from .gguf import read_tokenizer
+
         tok = read_tokenizer(wf.path)
         text = tok.decode([token_id])
     except Exception:
         pass
     return {
-        "model": model, "tensor": name, "token_id": token_id, "token": text,
-        "vocab_size": vocab_size, "dim": dim,
-        "shown": len(vec), "values": [round(v, 6) for v in vec],
+        "model": model,
+        "tensor": name,
+        "token_id": token_id,
+        "token": text,
+        "vocab_size": vocab_size,
+        "dim": dim,
+        "shown": len(vec),
+        "values": [round(v, 6) for v in vec],
     }
 
 
@@ -560,12 +594,14 @@ def static(path: str) -> FileResponse:
 
 def main(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
     import uvicorn
+
     url = f"http://{host}:{port}"
     print(f"nayan {__version__}  ->  {url}")
     if open_browser:
         try:
             import threading
             import webbrowser
+
             threading.Timer(1.2, lambda: webbrowser.open(url)).start()
         except Exception:
             pass

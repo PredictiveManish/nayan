@@ -1,36 +1,22 @@
 # nayan
 
-**See every number inside a language model.**
-
-You can pull a model, run it, and get text back. That is a black box with a
-prompt on one side and a sentence on the other.
-
-Nayan opens the box. Point it at a model you already have - an Ollama pull, a
-Hugging Face download, a loose `.gguf`, or a hosted API - and watch one prompt
-travel through it: the tokens it actually received, the attention it paid, what
-every block wanted to say next, the exact probability of each candidate, the
-token it chose, and the bytes it spent doing it.
-
-It runs entirely on your machine. No account, no telemetry, no network calls you
-did not ask for.
+**See every number inside a language model.** Point nayan at an Ollama pull, a Hugging Face download, a loose `.gguf`, or an OpenAI-compatible API and inspect one inference locally — no account, no telemetry.
 
 ![the five boxes](docs/screenshots/02-live.png)
 
-## What it answers
+```bash
+pip install nayan && nayan watch
+```
 
-- **How did my sentence become tokens?** Exact ids, pieces, raw bytes and
-  character offsets, from the model's own vocabulary.
-- **What did it look at?** Per-layer, per-head attention weights, scaled so a
-  head that spreads 0.02 across 35 keys is still visible.
-- **What did each block think?** The logit lens: every block's output pushed
-  through the model's own final norm and unembedding, with the layer where the
-  answer first appears called out.
-- **Why this word?** 49,152 candidates → top-k → top-p → one draw → the winner,
-  with the probability of every runner-up.
-- **Where did my RAM go?** Weights, KV cache, activations and overhead,
-  separated and measured, with the KV-cache arithmetic for *your* model.
-- **What is it made of?** The file itself: the map of its tables and the real
-  numbers in each one, decoded out of the 4-bit codes it actually stores.
+Add `[deep]` (`pip install 'nayan[deep]'`) for torch-backed per-head attention and the logit lens. No terminal? See [docs/INSTALL.md](docs/INSTALL.md) for standalone binaries.
+
+### What it shows you
+
+- **Tokens, probabilities & decisions** — exact token ids, byte offsets, top-k candidates, temperature/top-p filtering, and the RNG draw behind every word.
+- **Attention & logit lens** — per-layer, per-head attention heatmaps and what every block would have predicted on its own (when local weights are loaded via `[deep]`).
+- **Memory & decoded weights** — measured/computed KV-cache arithmetic per token, plus 13 GGUF quantisation formats decoded straight from disk.
+
+---
 
 ## Install
 
@@ -173,9 +159,6 @@ A model nobody has touched for three minutes is dropped and its memory handed
 back to the operating system (`NAYAN_MODEL_IDLE_SECONDS`), so opening a model
 here does not mean holding a second copy while Ollama runs the same one. Watching
 an Ollama model costs about 40 MB, because it is an HTTP client.
-
-The full measurements, the design decisions behind them, and what ships in v1
-are in [docs/LAUNCH_PLAN.md](docs/LAUNCH_PLAN.md).
 
 ## Three lenses, honestly labelled
 
@@ -326,7 +309,7 @@ the cache grows by 56 KB every token you generate.
 
 ```bash
 pip install -e '.[deep,dev]'
-pytest -q                     # 105 tests, including real-weight checks
+pytest -q                     # 115 tests, including real-weight and deep-backend checks
 pytest -q -m "not deep"       # skip the torch tests
 ```
 

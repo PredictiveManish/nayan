@@ -13,7 +13,7 @@ def test_header_and_architecture(tiny_gguf):
     assert card.n_layers == 5
     assert card.hidden_size == 64
     assert card.n_heads == 8
-    assert card.n_kv_heads == 4          # grouped-query: 8 query heads, 4 kv heads
+    assert card.n_kv_heads == 4  # grouped-query: 8 query heads, 4 kv heads
     assert card.head_dim == 8
     assert card.vocab_size == 512
     assert card.context_length == 2048
