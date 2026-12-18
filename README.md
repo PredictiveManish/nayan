@@ -47,8 +47,10 @@ the file, the decision view and any Ollama model - just not the per-layer panels
 ## First run
 
 Open the dashboard with nothing configured and it walks you through three steps:
-get a model (one click for a 257 MB starter that runs on any laptop), run a
-prompt, then look around. Dismiss it and it stays gone.
+get a model (one click for a 257 MB starter, or pull an Ollama / GGUF model),
+run a prompt, then look around. Dismiss it and it stays gone. Running the
+257 MB Hugging Face starter requires `[deep]` (`pip install 'nayan[deep]'`);
+Ollama and `.gguf` inspection work without it.
 
 ![first run](docs/screenshots/01-first-run.png)
 
@@ -331,18 +333,6 @@ Tests use a real 1.1 MB llama-architecture model
 ([`ggml-org/models`](https://huggingface.co/ggml-org/models) `stories260K.gguf`)
 so the parser is checked against genuine bytes, and a real 135M model for the
 deep path. The frontend has a lint that fails the build on unescaped model text.
-
-## Roadmap
-
-- [ ] compute the logit lens on demand instead of during the run (60% of prefill cost today)
-- [ ] last-row attention from the KV cache, so models load with SDPA instead of eager
-- [ ] run deep mode in a worker process, so torch never sits inside the web server
-- [ ] attention-sink warning and a sink-masked view
-- [ ] token attribution (gradient × input) and activation patching
-- [ ] a Python API: `nayan.trace(model, prompt).logit_lens()`
-- [ ] lens support across architectures (softcapping, tied embeddings)
-- [ ] deep views for GGUF/Ollama models
-- [ ] compare two runs side by side
 
 ## License
 
