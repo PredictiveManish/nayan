@@ -1,0 +1,90 @@
+/* the gateway console: a separate page, so the inspection dashboard stays clean */
+body.gw .gw-main { padding: 14px 18px 40px; max-width: 1180px; margin: 0 auto; }
+
+.gw-status {
+  display: flex; gap: 18px; flex-wrap: wrap; align-items: center;
+  background: var(--panel); border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 14px; margin-bottom: 14px;
+  font-size: 12px;
+}
+.gw-status .k { color: var(--dim); font-size: 10px; text-transform: uppercase; letter-spacing: .6px; }
+.gw-status code { font-family: var(--mono); color: var(--cyan); }
+.gw-off { border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); }
+
+.run-row {
+  display: grid; grid-template-columns: 1fr 70px 90px 110px;
+  gap: 10px; align-items: center; width: 100%;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 9px;
+  padding: 10px 13px; margin-bottom: 8px; cursor: pointer; color: var(--text);
+  text-align: left; font: inherit;
+}
+.run-row:hover { border-color: var(--line-2); }
+.run-row .rid { font-family: var(--mono); font-size: 12px; }
+.run-row .rmeta { color: var(--dim); font-size: 11px; }
+.run-row .rnum { text-align: right; font-family: var(--mono); }
+
+.call {
+  border: 1px solid var(--line); border-radius: 9px; margin-bottom: 10px;
+  background: var(--panel); overflow: hidden;
+}
+.call-h {
+  display: flex; gap: 12px; align-items: center; padding: 9px 12px;
+  background: var(--panel-2); cursor: pointer; font-size: 12px;
+}
+.call-h .n { font-family: var(--mono); color: var(--dim); }
+.call-h .model { font-family: var(--mono); color: var(--cyan); }
+.call-h .why { color: var(--dim); font-size: 11px; flex: 1; }
+.call-h .ms { font-family: var(--mono); color: var(--dim); }
+.call-b { padding: 10px 12px; display: none; }
+.call.open .call-b { display: block; }
+.call-b h4 { margin: 10px 0 4px; font-size: 10px; text-transform: uppercase;
+  letter-spacing: .7px; color: var(--dim); }
+.call-b pre {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 10px; font-size: 11px; overflow-x: auto; white-space: pre-wrap;
+  word-break: break-word; margin: 0; color: var(--text);
+}
+.pill { font-size: 10px; padding: 1px 7px; border-radius: 999px;
+  border: 1px solid var(--line-2); color: var(--dim); font-family: var(--mono); }
+.pill.err { border-color: var(--red); color: var(--red); }
+.pill.tool { border-color: var(--purple); color: var(--purple); }
+.pill.fb { border-color: var(--amber); color: var(--amber); }
+
+.gw-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; margin: 10px 0 16px; }
+.gw-form label { display: flex; flex-direction: column; gap: 3px; font-size: 10px;
+  text-transform: uppercase; letter-spacing: .6px; color: var(--dim); }
+.gw-form input, .gw-form select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 7px; padding: 6px 9px; font-size: 12px; font-family: var(--mono);
+}
+table.gw-t { width: 100%; border-collapse: collapse; font-size: 12px; }
+table.gw-t th { text-align: left; font-size: 10px; text-transform: uppercase;
+  letter-spacing: .6px; color: var(--dim); padding: 6px 8px; border-bottom: 1px solid var(--line); }
+table.gw-t td { padding: 7px 8px; border-bottom: 1px solid var(--line); }
+table.gw-t td.mono { font-family: var(--mono); }
+.empty { color: var(--dim); font-size: 12.5px; line-height: 1.7; padding: 14px 0; }
+.spacer { flex: 1; }
+
+/* ---------- chronological timeline ---------- */
+.tl { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; margin-bottom: 16px; }
+.tl-row {
+  display: grid; grid-template-columns: 92px 170px 1fr auto 70px;
+  gap: 10px; align-items: center; padding: 6px 12px; font-size: 11.5px;
+  border-bottom: 1px solid var(--line); font-family: var(--mono);
+}
+.tl-row:last-child { border-bottom: 0; }
+.tl-call { background: var(--panel-2); }
+.tl-t { color: var(--faint); }
+.tl-type { color: var(--cyan); }
+.tl-m { color: var(--dim); }
+.tl-d { text-align: right; color: var(--faint); }
+.tl-h { margin: 4px 0 8px; font-size: 10px; text-transform: uppercase;
+  letter-spacing: .7px; color: var(--dim); }
+.call-actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.call-out pre { margin-top: 8px; }
+.call-out .err { color: var(--red); }
+
+/* ---------- regression cases ---------- */
+.case-out { padding: 0 12px 10px !important; border-bottom: 1px solid var(--line); }
+.case-out pre { margin-top: 8px; }
+.case-out .verdict { margin-top: 8px; }

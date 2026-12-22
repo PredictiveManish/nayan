@@ -9,6 +9,8 @@ These tests are the contract:
 * model paths stay inside the folders models actually live in.
 """
 
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -135,10 +137,40 @@ def test_provider_cannot_be_repointed_silently(good):
 
 
 # -- file paths --------------------------------------------------------------
-@pytest.mark.parametrize(
-    "path",
-    ["/etc/passwd", "/proc/self/environ", r"C:\Windows\System32\drivers\etc\hosts"],
-)
+@pytest.mark.parametrize("path", [
+    "/etc/passwd",
+    "/proc/self/environ",
+    # a drive path is absolute only on Windows; on POSIX it is a relative name
+    pytest.param(r"C:\Windows\System32\drivers\etc\hosts",
+                 marks=pytest.mark.skipif(os.name != "nt", reason="POSIX: not an absolute path")),
+])
 def test_weights_refuses_paths_outside_model_folders(good, path):
     r = good.get("/api/weights/map", params={"model": f"gguf:{path}"})
     assert r.status_code == 403
+
+
+# -- upstream URLs (SSRF) ---------------------------------------------------
+@pytest.mark.parametrize("url", [
+    "http://169.254.169.254/latest/meta-data",     # cloud metadata
+    "http://metadata.google.internal/v1",
+    "http://0.0.0.0:11434/v1",
+    "ftp://example.com/v1",
+    "http://user:pass@localhost:11434/v1",
+])
+def test_registry_refuses_endpoints_that_are_not_model_servers(good, url):
+    r = good.post("/api/registry/models",
+                  json={"alias": "x", "model": "m", "base_url": url})
+    assert r.status_code == 400, url
+
+
+@pytest.mark.parametrize("url", [
+    "http://localhost:11434/v1",
+    "http://127.0.0.1:8000/v1",
+    "http://192.168.1.50:1234/v1",
+])
+def test_local_and_private_inference_endpoints_are_allowed(good, url):
+    """Ollama and vLLM live here; blocking them would break the main use case."""
+    r = good.post("/api/registry/models",
+                  json={"alias": "local-" + url.split("//")[1].split(":")[0].replace(".", "-"),
+                        "model": "m", "base_url": url})
+    assert r.status_code == 200, r.text

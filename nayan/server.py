@@ -33,6 +33,12 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from pydantic import BaseModel, Field
 
 from . import __version__, config as cfg, discovery, downloads, weights as weights_mod
+from .gateway import install as install_gateway
+from .registry import REGISTRY_PATH, Registry
+from .routing import Policy, Rule
+from .runs import Event, RunStore, new_event_id
+from .investigate import (RegressionStore, investigate_call, replay_call,
+                          run_case as run_regression_case)
 from .backends import (
     BackendError,
     RunParams,
@@ -51,6 +57,45 @@ MAX_TRACES = 200
 app = FastAPI(
     title="nayan", version=__version__, description="See every number inside a language model."
 )
+
+# ---------------------------------------------------------------------------
+# Gateway state: the endpoints agents may call, the routing policy, and the
+# record of what came through. All three live in ~/.nayan.
+# ---------------------------------------------------------------------------
+REGISTRY = Registry.load()
+STORE = RunStore()
+CASES = RegressionStore()
+if REGISTRY.gateway_key:
+    app.state.gateway_key = REGISTRY.gateway_key
+
+
+def _load_policy() -> Policy:
+    path = REGISTRY_PATH.with_name("routing.json")
+    if path.is_file():
+        try:
+            return Policy.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            pass
+    return Policy()
+
+
+POLICY = _load_policy()
+
+
+def _save_policy() -> None:
+    REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
+    REGISTRY_PATH.with_name("routing.json").write_text(
+        json.dumps(POLICY.to_dict(), indent=2), encoding="utf-8")
+
+
+def enable_gateway() -> str:
+    """Turn the gateway on and return the key an agent should use."""
+    if not REGISTRY.gateway_key:
+        REGISTRY.gateway_key = "nayan-" + secrets.token_urlsafe(24)
+        REGISTRY.save()
+    app.state.gateway_key = REGISTRY.gateway_key
+    install_gateway(app, REGISTRY, POLICY, STORE, REGISTRY.gateway_key)
+    return REGISTRY.gateway_key
 
 # ---------------------------------------------------------------------------
 # Security
@@ -576,6 +621,243 @@ def weights_token(model: str, token_id: int = Query(..., ge=0), limit: int = 64)
 # ---------------------------------------------------------------------------
 # static
 # ---------------------------------------------------------------------------
+@app.get("/gateway")
+def gateway_page() -> HTMLResponse:
+    html = (WEB_DIR / "gateway.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace("__NAYAN_TOKEN__", SESSION_TOKEN))
+
+
+@app.get("/api/gateway")
+def gateway_state() -> dict:
+    return {
+        "enabled": bool(getattr(app.state, "gateway_key", "")),
+        "key": getattr(app.state, "gateway_key", ""),
+        "models": [m.public() for m in REGISTRY.models],
+        "policy": POLICY.to_dict(),
+        "capture_bodies": STORE.capture_bodies,
+        "retention_days": STORE.retention_days,
+    }
+
+
+class ModelIn(BaseModel):
+    alias: str
+    model: str
+    base_url: str
+    provider: str = "openai"
+    api_key_env: str = ""
+    context: int = 0
+    notes: str = ""
+
+
+@app.post("/api/registry/models")
+def add_model(req: ModelIn) -> dict:
+    if req.api_key_env and not re.match(r"^[A-Z][A-Z0-9_]{0,63}$", req.api_key_env):
+        raise HTTPException(400, "api_key_env must look like OPENAI_API_KEY")
+    from .registry import ModelEntry
+    try:
+        # the registry validates the URL in __post_init__: scheme, credentials,
+        # metadata addresses and link-local space
+        entry = ModelEntry(**req.model_dump())
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    REGISTRY.add(entry)
+    REGISTRY.save()
+    return {"models": [m.public() for m in REGISTRY.models]}
+
+
+@app.delete("/api/registry/models/{alias}")
+def remove_model(alias: str) -> dict:
+    if not REGISTRY.remove(alias):
+        raise HTTPException(404, "no such model")
+    REGISTRY.save()
+    return {"models": [m.public() for m in REGISTRY.models]}
+
+
+@app.get("/api/registry/probe/{alias}")
+def probe_model(alias: str) -> dict:
+    return REGISTRY.probe(alias)
+
+
+class RouteIn(BaseModel):
+    task: str = ""
+    model: str = ""
+    priority: int = 100
+    default: str = ""
+    fallback: str = ""
+
+
+@app.post("/api/routing")
+def set_routing(req: RouteIn) -> dict:
+    if req.task and req.model:
+        POLICY.add_rule(Rule(task=req.task, model=req.model, priority=req.priority))
+    if req.default:
+        POLICY.default = req.default
+    if req.fallback is not None and req.fallback != "":
+        POLICY.fallback = req.fallback
+    _save_policy()
+    return POLICY.to_dict()
+
+
+@app.delete("/api/routing/{task}")
+def delete_rule(task: str) -> dict:
+    POLICY.remove_rule(task)
+    _save_policy()
+    return POLICY.to_dict()
+
+
+@app.get("/api/runs")
+def list_runs(limit: int = 50) -> dict:
+    return {"runs": STORE.list(limit)}
+
+
+@app.get("/api/runs/{run_id}/timeline")
+def run_timeline(run_id: str) -> dict:
+    items = STORE.timeline(run_id)
+    if not items:
+        raise HTTPException(404, "no such run")
+    return {"run_id": run_id, "items": items}
+
+
+class EventIn(BaseModel):
+    type: str
+    call_id: str | None = None
+    parent_id: str | None = None
+    tool: str | None = None
+    duration_ms: float | None = None
+    data: dict = {}
+    error: str | None = None
+
+
+@app.post("/api/runs/{run_id}/events")
+def add_event(run_id: str, req: EventIn) -> dict:
+    """Let an integration report what nayan cannot see -- a tool actually running.
+
+    These are stored with source="reported" so the timeline never pretends
+    nayan observed them.
+    """
+    run = STORE.get(run_id)
+    if run is None:
+        raise HTTPException(404, "no such run")
+    if req.type in ("run_completed", "run_failed"):
+        already = [e.type for e in run.events if e.type in ("run_completed", "run_failed")]
+        if already:
+            raise HTTPException(
+                409,
+                f"this run is already finished ({already[0]}); a run has one "
+                "terminal event and it is not overwritten",
+            )
+    try:
+        ev = Event(id=new_event_id(), run_id=run_id, at=time.time(), type=req.type,
+                   source="reported", call_id=req.call_id, parent_id=req.parent_id,
+                   tool=req.tool, duration_ms=req.duration_ms, data=req.data,
+                   error=req.error)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    STORE.record_event(ev)
+    return ev.to_dict()
+
+
+class InvestigateIn(BaseModel):
+    model: str
+    max_new_tokens: int = 32
+
+
+@app.post("/api/runs/{run_id}/calls/{call_id}/investigate")
+def investigate(run_id: str, call_id: str, req: InvestigateIn) -> dict:
+    try:
+        return investigate_call(STORE, run_id, call_id, req.model, req.max_new_tokens,
+                                save_trace=_save_trace)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.post("/api/runs/{run_id}/calls/{call_id}/replay")
+def replay(run_id: str, call_id: str) -> dict:
+    try:
+        return replay_call(STORE, run_id, call_id, REGISTRY)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+class CaseIn(BaseModel):
+    run_id: str
+    call_id: str
+    name: str = ""
+    comparison: str = "exact"      # exact | contains | ignore
+
+
+@app.get("/api/regressions")
+def list_cases() -> dict:
+    return {"cases": CASES.list()}
+
+
+@app.post("/api/regressions")
+def save_case(req: CaseIn) -> dict:
+    run = STORE.get(req.run_id)
+    if run is None:
+        raise HTTPException(404, "no such run")
+    call = next((c for c in run.calls if c.id == req.call_id), None)
+    if call is None:
+        raise HTTPException(404, "no such call")
+    if (call.request or {}).get("captured") is False:
+        raise HTTPException(400, "this call stored no body, so it cannot become a case")
+    alias = call.decision.get("model") or ""
+    entry = REGISTRY.get(alias) if alias else None
+    case = CASES.add(
+        name=req.name or f"{run.id}/{call.id}",
+        request=call.request,
+        expected=call.response or {},
+        model_alias=alias,
+        upstream_model=(entry.model if entry else (call.request or {}).get("model_alias", "")),
+        source={"run_id": run.id, "call_id": call.id},
+        comparison={"text": req.comparison or "exact", "tool_calls": "exact"},
+    )
+    return case
+
+
+@app.delete("/api/regressions/{case_id}")
+def delete_case(case_id: str) -> dict:
+    if not CASES.delete(case_id):
+        raise HTTPException(404, "no such case")
+    return {"deleted": case_id}
+
+
+@app.post("/api/regressions/{case_id}/run")
+def run_case(case_id: str) -> dict:
+    case = CASES.get(case_id)
+    if case is None:
+        raise HTTPException(404, "no such case")
+    try:
+        return run_regression_case(case, REGISTRY)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.get("/api/runs/{run_id}")
+def get_run(run_id: str) -> dict:
+    run = STORE.get(run_id)
+    if run is None:
+        raise HTTPException(404, "no such run")
+    return RunStore._as_dict(run)
+
+
+@app.delete("/api/runs/{run_id}")
+def delete_run(run_id: str) -> dict:
+    if not STORE.delete(run_id):
+        raise HTTPException(404, "no such run")
+    return {"deleted": run_id}
+
+
 @app.get("/")
 def index() -> HTMLResponse:
     html = (WEB_DIR / "index.html").read_text(encoding="utf-8")
@@ -592,11 +874,24 @@ def static(path: str) -> FileResponse:
     return FileResponse(target)
 
 
-def main(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True) -> None:
+def main(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True,
+         gateway: bool = False) -> None:
     import uvicorn
 
     url = f"http://{host}:{port}"
     print(f"nayan {__version__}  ->  {url}")
+    if gateway:
+        key = enable_gateway()
+        print()
+        print("  gateway open for agents", flush=True)
+        print(f"    base_url : {url}/v1", flush=True)
+        print(f"    api_key  : {key}", flush=True)
+        print("    routing  : send X-Nayan-Task to match a rule, X-Nayan-Run to group calls")
+        print(f"    console  : {url}/gateway")
+        if host not in ("127.0.0.1", "localhost"):
+            print("    warning  : bound beyond localhost -- anyone who can reach this")
+            print("               port and knows the key can spend your model credits")
+        print()
     if open_browser:
         try:
             import threading

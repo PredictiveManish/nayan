@@ -162,6 +162,42 @@ back to the operating system (`NAYAN_MODEL_IDLE_SECONDS`), so opening a model
 here does not mean holding a second copy while Ollama runs the same one. Watching
 an Ollama model costs about 40 MB, because it is an HTTP client.
 
+## Gateway: route between models and watch your agent
+
+`nayan watch --gateway` turns Nayan into an OpenAI-compatible endpoint you can
+point an existing agent at. Same path, same body, same streaming — you just get
+a record of every call, and control over which model answers.
+
+```python
+client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="nayan-...")
+r = client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "write a binary search"}],
+    extra_headers={"X-Nayan-Task": "coding", "X-Nayan-Run": "session-42"},
+)
+```
+
+- **Routing you define** — task → model rules, a default, a fallback. Every call
+  records which rule fired and why: *"task 'coding' matched a rule pointing at
+  'qwen' (priority 10)"*.
+- **Runs** — calls sharing an `X-Nayan-Run` header group into one execution, with
+  a chronological timeline: routing decision, model request, response, tool
+  request. Events nayan *observed* are marked separately from those an
+  integration *reported*.
+- **Investigate a call** — replay its prompt through a model nayan can open. This
+  is always a **reproduction**: a new inference, not the internals of the
+  original execution, and the UI says so. The trace is persisted, so the id you
+  are given resolves.
+- **Replay and compare**, then **save a regression case** — self-contained, so it
+  keeps working after the run it came from is deleted — and re-run it from the
+  Regressions tab.
+- **Privacy** — keys are never written to disk, headers are redacted, bodies can
+  be turned off, runs expire.
+
+![gateway](docs/screenshots/14-gateway.png)
+
+Full details in [docs/GATEWAY.md](docs/GATEWAY.md).
+
 ## Three lenses, honestly labelled
 
 Not every source can show the same things. Each run carries a `capabilities`

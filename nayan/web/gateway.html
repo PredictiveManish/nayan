@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="nayan-token" content="__NAYAN_TOKEN__">
+<title>nayan — gateway</title>
+<link rel="stylesheet" href="styles.css?v=1.1.1">
+<link rel="stylesheet" href="gateway.css?v=1.1.1">
+</head>
+<body class="gw">
+
+<header class="topbar">
+  <div class="brand"><span class="logo">◧</span><span class="name">nayan</span>
+    <span class="ver">gateway</span></div>
+  <nav class="tabs" style="border:0;padding:0;margin-left:18px">
+    <button class="tab active" data-view="runs">Runs</button>
+    <button class="tab" data-view="routing">Routing</button>
+    <button class="tab" data-view="models">Models</button>
+    <button class="tab" data-view="regressions">Regressions</button>
+  </nav>
+  <div class="spacer"></div>
+  <a class="btn btn-ghost" href="/">← inspect a model</a>
+  <button id="btn-theme" class="btn btn-ghost" title="Switch theme">◐</button>
+</header>
+
+<main class="gw-main">
+  <section id="status" class="gw-status"></section>
+  <section id="view"></section>
+</main>
+
+<div id="toast" class="toast" hidden></div>
+<footer class="footer">
+  <span>everything runs locally · no telemetry</span>
+  <span id="stamp" class="dim"></span>
+</footer>
+
+<script src="gateway.js?v=1.1.1"></script>
+</body>
+</html>

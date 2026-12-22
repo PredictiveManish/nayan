@@ -536,11 +536,13 @@ def watch(
     host: str = typer.Option("127.0.0.1", help="bind address"),
     port: int = typer.Option(8765, help="port"),
     open_browser: bool = typer.Option(True, "--open/--no-open"),
+    gateway: bool = typer.Option(False, "--gateway",
+                                 help="also accept OpenAI-compatible calls from agents"),
 ) -> None:
     """Start the dashboard."""
     from .server import main
 
-    main(host=host, port=port, open_browser=open_browser)
+    main(host=host, port=port, open_browser=open_browser, gateway=gateway)
 
 
 # the old name still works, quietly, so nothing already typed breaks
