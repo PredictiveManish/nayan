@@ -2,13 +2,13 @@
 
 **See every number inside a language model.** Point nayan at an Ollama pull, a Hugging Face download, a loose `.gguf`, or an OpenAI-compatible API and inspect one inference locally — no account, no telemetry.
 
-![the dashboard](docs/screenshots/00-home.png)
+![the dashboard](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/00-home.png)
 
 ```bash
 pip install nayan && nayan watch
 ```
 
-Add `[deep]` (`pip install 'nayan[deep]'`) for torch-backed per-head attention and the logit lens. No terminal? See [docs/INSTALL.md](docs/INSTALL.md) for standalone binaries.
+Add `[deep]` (`pip install 'nayan[deep]'`) for torch-backed per-head attention and the logit lens. No terminal? See [docs/INSTALL.md](https://github.com/PredictiveManish/nayan/blob/main/docs/INSTALL.md) for standalone binaries.
 
 ### Five screens, not twenty
 
@@ -43,9 +43,9 @@ client.chat.completions.create(
 ## Install
 
 **No terminal?** Download the binary for your computer from the
-[Releases](../../releases) page and double-click it - Windows, macOS or Linux.
+[Releases](https://github.com/PredictiveManish/nayan/releases) page and double-click it - Windows, macOS or Linux.
 Full walkthrough, including the macOS "Open Anyway" step, in
-[docs/INSTALL.md](docs/INSTALL.md).
+[docs/INSTALL.md](https://github.com/PredictiveManish/nayan/blob/main/docs/INSTALL.md).
 
 **One command:**
 
@@ -74,7 +74,7 @@ run a prompt, then look around. Dismiss it and it stays gone. Running the
 257 MB Hugging Face starter requires `[deep]` (`pip install 'nayan[deep]'`);
 Ollama and `.gguf` inspection work without it.
 
-![first run](docs/screenshots/01-first-run.png)
+![first run](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/01-first-run.png)
 
 **Six experiments** run themselves, each set up to show one thing:
 
@@ -90,12 +90,12 @@ Ollama and `.gguf` inspection work without it.
 **Guess the next token.** The model is a next-token predictor, so play it: five
 candidates, one was actually chosen. Pick, get scored, next round.
 
-![guess the next token](docs/screenshots/11-guess.png)
+![guess the next token](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/11-guess.png)
 
 **A glossary** behind the `?` in the top bar - 22 terms in plain language, from
 *token* to *KV cache*, searchable.
 
-![glossary](docs/screenshots/12-glossary.png)
+![glossary](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/12-glossary.png)
 
 ## The nine views
 
@@ -107,36 +107,36 @@ loop-back arrow shows the run starting again with one more token.
 **Overview** - architecture, parameters, quantisation, and an honest capability
 matrix for the current lens.
 
-![overview](docs/screenshots/03-overview.png)
+![overview](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/03-overview.png)
 
 **Tokens** - every token as a chip or a table, with id, piece, bytes, hex and
 offset. A switch shows either *your text* or *what the model actually received*:
 with a chat template your 5 tokens become 43, and hiding that is misleading.
 
-![tokens](docs/screenshots/04-tokens.png)
+![tokens](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/04-tokens.png)
 
 **Attention** - pick a layer, one row per head over the key positions. Each head
 is scaled to its own maximum by default, because raw attention weights are tiny;
 an *absolute* toggle keeps the real 0–1 numbers when you want to compare heads.
 
-![attention](docs/screenshots/05-attention.png)
+![attention](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/05-attention.png)
 
 **Layers** - the logit lens, led by a finding: *"The" first appears at layer 29 ·
 becomes the top choice at layer 29*. Two curves show the model sharpening and
 the moment the answer it finally emitted enters the picture.
 
-![layers](docs/screenshots/06-layers.png)
+![layers](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/06-layers.png)
 
 **Weights** - the file itself, opened. Way in, every block drawn as *steady the
 numbers → tables that run at the same time → the one that follows*, way out.
 Click any table to read a real window of it, with a toggle for the raw codes.
 
-![weights](docs/screenshots/07-weights.png)
+![weights](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/07-weights.png)
 
 The same table as the file really stores it - each weight one of 16 levels plus
 a scale for every 32 numbers:
 
-![weights as codes](docs/screenshots/08-weights-codes.png)
+![weights as codes](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/08-weights-codes.png)
 
 Decoders are cross-checked bit-for-bit against `gguf.quants.dequantize` for all
 thirteen types: F32, F16, BF16, Q4_0, Q4_1, Q5_0, Q5_1, Q8_0, Q2_K, Q3_K, Q4_K,
@@ -147,12 +147,12 @@ candidates with bars, the funnel from the whole vocabulary to one token, the RNG
 draw, entropy, KV-cache size and latency - plus a confidence curve across the
 run, so you can see where it hesitated.
 
-![decision](docs/screenshots/09-decision.png)
+![decision](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/09-decision.png)
 
 **Memory** - the four pools, the KV-cache formula with your model's numbers
 substituted, and a per-layer breakdown.
 
-![memory](docs/screenshots/10-memory.png)
+![memory](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/10-memory.png)
 
 **Ledger** - the raw trace as JSON. Every run is saved to `~/.nayan/traces/`.
 
@@ -161,7 +161,7 @@ substituted, and a per-layer breakdown.
 Two palettes, same structure. The toggle is in the top bar and the choice is
 remembered.
 
-![light theme](docs/screenshots/13-light.png)
+![light theme](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/13-light.png)
 
 ## What it costs to run
 
@@ -216,9 +216,9 @@ r = client.chat.completions.create(
 - **Privacy** — keys are never written to disk, headers are redacted, bodies can
   be turned off, runs expire.
 
-![gateway](docs/screenshots/14-gateway.png)
+![gateway](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/14-gateway.png)
 
-Full details in [docs/GATEWAY.md](docs/GATEWAY.md).
+Full details in [docs/GATEWAY.md](https://github.com/PredictiveManish/nayan/blob/main/docs/GATEWAY.md).
 
 ## Three lenses, honestly labelled
 
@@ -325,7 +325,7 @@ machine it runs on:
   silently re-pointing a provider that holds a key;
 - **model paths** stay inside your model folders.
 
-Details, including what is *not* protected, in [SECURITY.md](SECURITY.md).
+Details, including what is *not* protected, in [SECURITY.md](https://github.com/PredictiveManish/nayan/blob/main/SECURITY.md).
 
 ## The arithmetic it shows you
 
@@ -394,4 +394,4 @@ deep path. The frontend has a lint that fails the build on unescaped model text.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/PredictiveManish/nayan/blob/main/LICENSE).
