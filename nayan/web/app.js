@@ -219,24 +219,37 @@ function renderStrip(m) {
   strip.innerHTML = "";
   if (!m) return;
   const c = (state.card && state.card.card) || {};
+  const arch = c.architecture || m.architecture || "?";
+  const layers = c.n_layers ?? m.n_layers ?? "?";
+  const vocab = (c.vocab_size ?? m.vocab_size);
+
+  // one readable line; the full table is one click away, not in your face
+  const line = el("div", "strip-line");
+  line.innerHTML = "<b>" + esc(m.name) + "</b>" +
+    "<span class='strip-meta'>" + esc(arch) + " · " + esc(String(layers)) + " layers · " +
+    esc(m.params_human || "?") + " params · " + esc(fmtBytes(m.size_bytes)) + "</span>";
+  const toggle = el("button", "btn btn-ghost btn-sm", "details");
+  line.appendChild(toggle);
+  strip.appendChild(line);
+
+  const grid = el("div", "strip-grid");
+  grid.hidden = true;
   const items = [
-    ["model", m.name],
-    ["params", m.params_human],
-    ["architecture", c.architecture || m.architecture || "?"],
-    ["layers", c.n_layers ?? m.n_layers ?? "?"],
     ["heads", (c.n_heads ?? m.n_heads ?? "?") + (c.n_kv_heads && c.n_kv_heads !== c.n_heads ? " (" + c.n_kv_heads + " kv)" : "")],
     ["hidden", c.hidden_size ?? m.hidden_size ?? "?"],
-    ["vocab", (c.vocab_size ?? m.vocab_size) ? (c.vocab_size ?? m.vocab_size).toLocaleString() : "?"],
-    ["context", (c.context_length ?? m.context_length) ? (c.context_length ?? m.context_length).toLocaleString() : "?"],
-    ["weights", fmtBytes(m.size_bytes)],
+    ["vocab", vocab ? Number(vocab).toLocaleString() : "?"],
+    ["context", (c.context_length ?? m.context_length) ? Number(c.context_length ?? m.context_length).toLocaleString() : "?"],
     ["quant", c.quant_mix ? Object.keys(c.quant_mix).slice(0, 2).join(" ") : (c.dtype || m.quant || "-")],
+    ["backend", m.kind || m.backend || "?"],
   ];
   for (const [k, v] of items) {
     const d = el("div", "kv");
     d.appendChild(el("span", "k", k));
     d.appendChild(el("span", "v", String(v)));
-    strip.appendChild(d);
+    grid.appendChild(d);
   }
+  toggle.onclick = () => { grid.hidden = !grid.hidden; toggle.textContent = grid.hidden ? "details" : "hide"; };
+  strip.appendChild(grid);
 }
 
 /* ------------------------------------------------------------------ run */
@@ -339,10 +352,38 @@ function handleEvent(ev) {
 /* ----------------------------------------------------------------- views */
 const TABS = ["live", "overview", "tokens", "attention", "layers", "weights", "decision", "memory", "ledger"];
 
+//: the bar has five tabs; every view still exists, grouped underneath
+const TAB_GROUPS = {
+  live:     { group: "live",     subs: [["live", "Live"], ["overview", "Model"]] },
+  overview: { group: "live",     subs: [["live", "Live"], ["overview", "Model"]] },
+  tokens:   { group: "tokens",   subs: [["tokens", "Tokens"], ["attention", "Attention"], ["layers", "Layers"]] },
+  attention:{ group: "tokens",   subs: [["tokens", "Tokens"], ["attention", "Attention"], ["layers", "Layers"]] },
+  layers:   { group: "tokens",   subs: [["tokens", "Tokens"], ["attention", "Attention"], ["layers", "Layers"]] },
+  weights:  { group: "weights",  subs: [] },
+  memory:   { group: "memory",   subs: [["memory", "Memory"], ["ledger", "Ledger"]] },
+  ledger:   { group: "memory",   subs: [["memory", "Memory"], ["ledger", "Ledger"]] },
+  decision: { group: "decision", subs: [] },
+};
+
+function paintNav(tab) {
+  const spec = TAB_GROUPS[tab] || TAB_GROUPS.live;
+  document.querySelectorAll("#tabs .tab").forEach(b =>
+    b.classList.toggle("active", b.dataset.tab === spec.group));
+  const sub = $("#subtabs");
+  sub.innerHTML = "";
+  if (!spec.subs.length) { sub.hidden = true; return; }
+  sub.hidden = false;
+  for (const [name, label] of spec.subs) {
+    const b = el("button", "subtab" + (name === tab ? " active" : ""), label);
+    b.onclick = () => setTab(name);
+    sub.appendChild(b);
+  }
+}
+
 function setTab(tab) {
   if (tab !== "live") liveStop();
   state.tab = tab;
-  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  paintNav(tab);
   renderView();
 }
 
@@ -645,73 +686,62 @@ function renderEmptyState() {
 
 function onboardingCard() {
   const p = el("div", "panel onboard");
-  p.innerHTML = "<h3>First time here? Three steps.</h3>" +
-    "<div class='note'>Nayan opens a language model and shows the numbers behind each word it " +
-    "writes. Nothing is hidden and nothing is sent anywhere.</div>";
+  p.innerHTML =
+    "<div class='onboard-lead'>" +
+      "<b>Start here</b>" +
+      "<span>Pick a model, run a prompt, then look inside. Nothing leaves this machine.</span>" +
+    "</div>" +
+    "<ol class='onboard-steps'>" +
+      "<li><b>Model</b>" +
+        (state.model ? "<code>" + esc((state.model || "").split("/").pop()) + "</code>"
+                     : "<span class='dim'>none yet — the 257 MB starter runs on CPU</span>") + "</li>" +
+      "<li><b>Prompt</b><span class='dim'>the box below — try \u201cThe capital of France is\u201d</span></li>" +
+      "<li><b>Look</b><span class='dim'>Watch · Inside · Weights · Cost · Choice</span></li>" +
+    "</ol>";
 
-  const steps = el("div", "osteps");
-
-  // 1. a model
-  const s1 = el("div", "ostep");
-  const haveModel = !!state.model;
-  s1.innerHTML = "<span class='onum'>1</span><div><b>Get a model</b><span>" +
-    (haveModel ? "Selected: <code>" + esc(state.model) + "</code>"
-               : "No model yet. A 257 MB starter runs on CPU with no GPU.") + "</span></div>";
-  if (!haveModel) {
-    const acts = el("div", "empty-actions");
-    const b = el("button", "btn btn-primary btn-sm", "Download a starter model (257 MB)");
+  const acts = el("div", "onboard-actions");
+  if (!state.model) {
+    const b = el("button", "btn btn-primary btn-sm", "Download the 257 MB starter");
     b.onclick = () => downloadTwin("hf:HuggingFaceTB/SmolLM2-135M-Instruct", b);
     acts.appendChild(b);
     const more = el("button", "btn btn-sm", "Search Hub / Ollama");
     more.onclick = () => { $("#drawer").hidden = false; };
     acts.appendChild(more);
-    s1.appendChild(acts);
-    if (!state.deepAvailable) {
-      s1.appendChild(el("div", "note",
-        "Note: running Hugging Face weights locally needs PyTorch (pip install \"nayan[deep]\"). " +
-        "Without it, use Ollama or a .gguf file for tokens, memory and weights."));
-    }
   }
-  steps.appendChild(s1);
-
-  // 2. a prompt
-  const s2 = el("div", "ostep");
-  s2.innerHTML = "<span class='onum'>2</span><div><b>Run a prompt</b>" +
-    "<span>One click, and every step it takes is recorded.</span></div>";
-  const runB = el("button", "btn btn-sm", "Try: \"The capital of France is\"");
-  runB.onclick = () => {
-    if (!state.model) { toast("get or select a model in step 1 first"); return; }
-    if (!canRun()) { toast("a bare .gguf cannot generate; switch to an Ollama or HF model"); return; }
+  const go = el("button", "btn btn-sm", "Run the example prompt");
+  go.onclick = () => {
+    if (!state.model) { toast("pick a model first"); return; }
+    if (!canRun()) { toast("a bare .gguf cannot generate — switch to an Ollama or HF model"); return; }
     $("#prompt").value = "The capital of France is";
     $("#p-tokens").value = "";
     $("#p-temp").value = "0";
     runFromHere();
   };
-  s2.appendChild(runB);
-  steps.appendChild(s2);
+  acts.appendChild(go);
+  const hide = el("button", "btn btn-ghost btn-sm", "hide");
+  hide.onclick = () => { state.onboarded = true; try { localStorage.setItem("nayan-onboarded", "1"); } catch (e) {} renderView(); };
+  acts.appendChild(hide);
+  p.appendChild(acts);
 
-  // 3. where to look
-  const s3 = el("div", "ostep");
-  s3.innerHTML = "<span class='onum'>3</span><div><b>Then look around</b><span>" +
-    "<b>Live</b> - the five boxes, one token at a time. " +
-    "<b>Layers</b> - what each block wanted to say. " +
-    "<b>Attention</b> - what it looked at. " +
-    "<b>Weights</b> - the numbers in the file itself.</span></div>";
-  steps.appendChild(s3);
-  p.appendChild(steps);
+  if (!state.deepAvailable && !state.model) {
+    p.appendChild(el("div", "note",
+      "Running Hugging Face weights needs PyTorch: pip install \"nayan[deep]\". " +
+      "Without it, Ollama or a .gguf still gives you tokens, memory and weights."));
+  }
+  return p;
+}
 
-  const done = el("button", "btn btn-ghost btn-sm", "Got it, hide this");
-  done.onclick = () => {
-    state.onboarded = true;
-    try { localStorage.setItem("nayan-onboarded", "1"); } catch (e) {}
-    if (state.models.length) renderView();
-    else renderEmptyState();
-  };
-  const row = el("div", "empty-actions");
-  row.appendChild(done);
-  const g = el("button", "btn btn-ghost btn-sm", "What do these words mean?");
-  g.onclick = () => { $("#glossary").hidden = false; renderGlossary(""); };
-  row.appendChild(g);
+//: the six experiments, as chips instead of a wall of cards
+function tryChips() {
+  const p = el("div", "panel chips-panel");
+  p.innerHTML = "<h3>Try one <span class='sub'>fills the prompt and runs it</span></h3>";
+  const row = el("div", "chips");
+  for (const x of EXPERIMENTS) {
+    const b = el("button", "chip", x.title);
+    b.title = x.what;
+    b.onclick = () => runExperiment(x);
+    row.appendChild(b);
+  }
   p.appendChild(row);
   return p;
 }
@@ -832,11 +862,11 @@ function viewLive(view, tr) {
   const nLayers = card.n_layers || (state.models.find(m => m.id === state.model) || {}).n_layers || 0;
 
   if (!steps.length) {
-    if (!state.onboarded) view.appendChild(onboardingCard());
-    emptyPanel(view, "Watch it think",
-      "Five boxes, left to right: your text becomes tokens, the tokens pass through every block, " +
-      "the last table scores every token the model knows, and one is chosen. Then it runs again " +
-      "with one more token. Run a prompt to fill them in.",
+    if (!state.onboarded) {
+      view.appendChild(onboardingCard());
+    } else emptyPanel(view, "What you will see",
+      "Five boxes: your text becomes tokens, the tokens pass through every block, " +
+      "the last table scores every token the model knows, and one is chosen.",
       { offerRun: canRun(), needDeep: false });
     if (state.lastError) {
       const p = el("div", "panel");
@@ -845,7 +875,7 @@ function viewLive(view, tr) {
       p.appendChild(el("div", "note err", state.lastError));
       view.appendChild(p);
     }
-    view.appendChild(experimentsPanel());
+    view.appendChild(tryChips());
     return;
   }
 
@@ -2233,7 +2263,7 @@ function pollJobs() {
 
 /* ------------------------------------------------------------------ wire */
 function wire() {
-  document.querySelectorAll(".tab").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  document.querySelectorAll("#tabs .tab").forEach(b => b.onclick = () => setTab(b.dataset.tab));
   $("#btn-run").onclick = runPrompt;
   $("#btn-stop").onclick = () => { if (state.abort) state.abort.abort(); };
   $("#prompt").addEventListener("keydown", (e) => {

@@ -2,7 +2,7 @@
 
 **See every number inside a language model.** Point nayan at an Ollama pull, a Hugging Face download, a loose `.gguf`, or an OpenAI-compatible API and inspect one inference locally — no account, no telemetry.
 
-![the five boxes](docs/screenshots/02-live.png)
+![the dashboard](docs/screenshots/00-home.png)
 
 ```bash
 pip install nayan && nayan watch
@@ -10,11 +10,33 @@ pip install nayan && nayan watch
 
 Add `[deep]` (`pip install 'nayan[deep]'`) for torch-backed per-head attention and the logit lens. No terminal? See [docs/INSTALL.md](docs/INSTALL.md) for standalone binaries.
 
-### What it shows you
+### Five screens, not twenty
 
-- **Tokens, probabilities & decisions** — exact token ids, byte offsets, top-k candidates, temperature/top-p filtering, and the RNG draw behind every word.
-- **Attention & logit lens** — per-layer, per-head attention heatmaps and what every block would have predicted on its own (when local weights are loaded via `[deep]`).
-- **Memory & decoded weights** — measured/computed KV-cache arithmetic per token, plus 13 GGUF quantisation formats decoded straight from disk.
+| | what it answers |
+|---|---|
+| **Watch** | What did it just do? Your text becomes tokens, the tokens pass through every block, one token is chosen — step by step. |
+| **Inside** | Where did that come from? The tokens it saw, the attention it paid, what each layer wanted to say. |
+| **Weights** | What is actually in the file? 13 quantisation formats decoded straight from disk, bit-exact. |
+| **Cost** | What did it cost? KV-cache arithmetic per token, measured against a real run. |
+| **Choice** | Why *this* word? Every candidate, the filtering, the RNG draw, the entropy. |
+
+Everything runs locally. No account, no telemetry, nothing sent anywhere.
+
+### And a gateway, for agents
+
+`nayan watch --gateway` makes Nayan an OpenAI-compatible endpoint: register a
+few models, set rules like *coding → qwen*, point an existing agent at it, and
+every call is recorded — with the routing decision that chose the model, a
+timeline, and the option to replay or save a regression case.
+
+```python
+client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="nayan-...")
+client.chat.completions.create(
+    model="auto",
+    messages=[{"role": "user", "content": "write a binary search"}],
+    extra_headers={"X-Nayan-Task": "coding", "X-Nayan-Run": "session-42"},
+)
+```
 
 ---
 
