@@ -39,6 +39,7 @@ from .routing import Policy, Rule
 from .runs import Event, RunStore, new_event_id
 from .investigate import (RegressionStore, investigate_call, replay_call,
                           run_case as run_regression_case)
+from .interp import ExperimentStore, activation_patch
 from .backends import (
     BackendError,
     RunParams,
@@ -78,6 +79,7 @@ def _store_from_env() -> RunStore:
 
 STORE = _store_from_env()
 CASES = RegressionStore()
+EXPERIMENTS = ExperimentStore()
 if REGISTRY.gateway_key:
     app.state.gateway_key = REGISTRY.gateway_key
 
@@ -829,6 +831,55 @@ class CaseIn(BaseModel):
     call_id: str
     name: str = ""
     comparison: str = "exact"      # exact | contains | ignore
+
+
+class PatchIn(BaseModel):
+    model: str
+    clean: str
+    corrupted: str
+    layer: int
+    target: str
+    position: int | None = None
+    run_id: str | None = None
+    call_id: str | None = None
+
+
+@app.post("/api/experiments/patch")
+def patch_experiment(req: PatchIn) -> dict:
+    """Activation patching: does this layer and position carry the answer?
+
+    Runs the model three times and reports the target token's probability
+    before, after, and with the clean vector patched into the corrupted run.
+    """
+    try:
+        res = activation_patch(req.model, req.clean, req.corrupted, req.layer,
+                               req.target, req.position, req.run_id, req.call_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:                              # noqa: BLE001
+        raise HTTPException(503, f"{type(exc).__name__}: {exc}") from exc
+    EXPERIMENTS.add(res)
+    return res.to_dict()
+
+
+@app.get("/api/experiments")
+def list_experiments() -> dict:
+    return {"experiments": EXPERIMENTS.list()}
+
+
+@app.get("/api/experiments/{exp_id}")
+def get_experiment(exp_id: str) -> dict:
+    exp = EXPERIMENTS.get(exp_id)
+    if exp is None:
+        raise HTTPException(404, "no such experiment")
+    return exp
+
+
+@app.delete("/api/experiments/{exp_id}")
+def delete_experiment(exp_id: str) -> dict:
+    if not EXPERIMENTS.delete(exp_id):
+        raise HTTPException(404, "no such experiment")
+    return {"deleted": exp_id}
 
 
 @app.get("/api/regressions")

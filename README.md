@@ -22,6 +22,21 @@ Add `[deep]` (`pip install 'nayan[deep]'`) for torch-backed per-head attention a
 
 Everything runs locally. No account, no telemetry, nothing sent anywhere.
 
+### Experiments, not just pictures
+
+`nayan patch` runs activation patching: a clean prompt, a corrupted prompt, and
+the corrupted prompt with the clean residual written in at one layer and one
+position. The recovery score is `(patched - corrupted) / (clean - corrupted)`.
+
+```bash
+nayan patch --model hf:HuggingFaceTB/SmolLM2-135M-Instruct \
+  --clean "The capital of France is" --corrupted "The capital of Germany is" \
+  --layer 20 --target " Paris"
+```
+
+Every experiment is stored with its model, prompts, layer, position and the
+three measurements, and listed by `GET /api/experiments`.
+
 ### And a gateway, for agents
 
 `nayan watch --gateway` makes Nayan an OpenAI-compatible endpoint: register a

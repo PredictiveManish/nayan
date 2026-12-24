@@ -11,3 +11,5 @@ venv/
 *.gguf
 !tests/fixtures/*.gguf
 .DS_Store
+CURRENT_STATE_AUDIT.md
+PRODUCT_*

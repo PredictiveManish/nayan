@@ -550,6 +550,48 @@ app.command(name="serve", hidden=True)(watch)
 
 
 @app.command()
+def patch(
+    model: str = typer.Option(..., "--model", help="a Hugging Face model: hf:org/name"),
+    clean: str = typer.Option(..., "--clean", help="the prompt that works"),
+    corrupted: str = typer.Option(..., "--corrupted", help="the prompt that does not"),
+    layer: int = typer.Option(..., "--layer", help="decoder layer to patch"),
+    target: str = typer.Option(..., "--target", help="the token whose probability is tracked"),
+    position: int = typer.Option(None, "--position", help="token index to patch (default: last)"),
+) -> None:
+    """Activation patching: does this layer and position carry the answer?
+
+    Runs the model three times: clean prompt, corrupted prompt, and the corrupted
+    prompt with the clean vector written in at one layer and position. The
+    recovery score is (patched - corrupted) / (clean - corrupted).
+    """
+    from .interp import ExperimentStore, activation_patch
+
+    try:
+        res = activation_patch(model, clean, corrupted, layer, target, position)
+    except Exception as exc:                              # noqa: BLE001
+        console.print(f"[red]{type(exc).__name__}: {exc}[/red]")
+        raise typer.Exit(1) from exc
+
+    ExperimentStore().add(res)
+
+    table = Table(title="activation patching", show_header=False)
+    table.add_column("k", style="dim")
+    table.add_column("v")
+    table.add_row("model", model)
+    table.add_row("layer / position", f"{res.layer} / {res.position} of {res.n_layers} layers")
+    table.add_row("target token", f"{res.target_token!r} (id {res.target_id})")
+    table.add_row("clean probability", f"{res.clean_prob:.4f}")
+    table.add_row("corrupted probability", f"{res.corrupted_prob:.4f}")
+    table.add_row("patched probability", f"{res.patched_prob:.4f}")
+    rec = "not meaningful (clean does not beat corrupted)" if res.recovery is None \
+        else f"{res.recovery:.3f}"
+    table.add_row("recovery", rec)
+    console.print(table)
+    console.print("[dim]recovery is evidence about one site, not a proof. saved as "
+                  f"{res.id} in ~/.nayan/experiments.json[/dim]")
+
+
+@app.command()
 def capabilities() -> None:
     """What each backend can and cannot see."""
     rows = capabilities_table()
