@@ -30,19 +30,44 @@ def _models():
 async def _chat(request: Request):
     body = await request.json()
     if body.get("tools"):
-        return {"choices": [{"index": 0, "finish_reason": "tool_calls",
-                             "message": {"role": "assistant", "content": None,
-                                         "tool_calls": [{"id": "t1", "type": "function",
-                                                         "function": {"name": "search",
-                                                                      "arguments": '{"q":"x"}'}}]}}],
-                "usage": {"total_tokens": 4}}
-    return {"choices": [{"index": 0, "finish_reason": "stop",
-                         "message": {"role": "assistant", "content": MODE["text"]}}],
-            "usage": {"total_tokens": 2}}
+        return {
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "t1",
+                                "type": "function",
+                                "function": {"name": "search", "arguments": '{"q":"x"}'},
+                            }
+                        ],
+                    },
+                }
+            ],
+            "usage": {"total_tokens": 4},
+        }
+    return {
+        "choices": [
+            {
+                "index": 0,
+                "finish_reason": "stop",
+                "message": {"role": "assistant", "content": MODE["text"]},
+            }
+        ],
+        "usage": {"total_tokens": 2},
+    }
 
 
 def _port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
 
 
 @pytest.fixture(scope="module")
@@ -52,7 +77,8 @@ def upstream():
     threading.Thread(target=srv.run, daemon=True).start()
     for _ in range(100):
         try:
-            httpx.get(f"http://127.0.0.1:{port}/v1/models", timeout=0.5); break
+            httpx.get(f"http://127.0.0.1:{port}/v1/models", timeout=0.5)
+            break
         except Exception:
             time.sleep(0.05)
     yield f"http://127.0.0.1:{port}/v1"
@@ -76,7 +102,8 @@ def _case(store, **kw):
         name="greeting",
         request={"messages": [{"role": "user", "content": "hi"}], "params": {}},
         expected={"text": "hello", "tool_calls": [], "finish_reason": "stop"},
-        model_alias="qwen", upstream_model="m1",
+        model_alias="qwen",
+        upstream_model="m1",
     )
     defaults.update(kw)
     return store.add(**defaults)
@@ -102,7 +129,7 @@ def test_a_case_holds_everything_it_needs(store):
 def test_the_source_run_id_is_provenance_only(store, reg):
     case = _case(store, source={"run_id": "run-1", "call_id": "call-1"})
     assert case["source"]["run_id"] == "run-1"
-    assert run_case(case, reg)["pass"] is True     # never read back
+    assert run_case(case, reg)["pass"] is True  # never read back
 
 
 # -- comparison -------------------------------------------------------------
@@ -122,13 +149,22 @@ def test_a_changed_finish_reason_fails(store, reg):
 
 def test_tool_call_differences_are_detected(store, reg):
     tools = [{"type": "function", "function": {"name": "search", "parameters": {}}}]
-    case = store.add(name="tools",
-                     request={"messages": [{"role": "user", "content": "find"}], "params": {},
-                              "tools": tools},
-                     expected={"text": "", "finish_reason": "tool_calls", "tool_calls": [
-                         {"id": "t1", "type": "function",
-                          "function": {"name": "different", "arguments": "{}"}}]},
-                     model_alias="qwen")
+    case = store.add(
+        name="tools",
+        request={"messages": [{"role": "user", "content": "find"}], "params": {}, "tools": tools},
+        expected={
+            "text": "",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+                {
+                    "id": "t1",
+                    "type": "function",
+                    "function": {"name": "different", "arguments": "{}"},
+                }
+            ],
+        },
+        model_alias="qwen",
+    )
     out = run_case(case, reg)
     assert out["pass"] is False
     assert "tool calls differ" in out["differences"]
@@ -136,29 +172,44 @@ def test_tool_call_differences_are_detected(store, reg):
 
 def test_matching_tool_calls_pass(store, reg):
     tools = [{"type": "function", "function": {"name": "search", "parameters": {}}}]
-    case = store.add(name="tools ok",
-                     request={"messages": [{"role": "user", "content": "find"}],
-                              "params": {}, "tools": tools},
-                     expected={"text": "", "finish_reason": "tool_calls", "tool_calls": [
-                         {"id": "t1", "type": "function",
-                          "function": {"name": "search", "arguments": '{"q":"x"}'}}]},
-                     model_alias="qwen")
+    case = store.add(
+        name="tools ok",
+        request={"messages": [{"role": "user", "content": "find"}], "params": {}, "tools": tools},
+        expected={
+            "text": "",
+            "finish_reason": "tool_calls",
+            "tool_calls": [
+                {
+                    "id": "t1",
+                    "type": "function",
+                    "function": {"name": "search", "arguments": '{"q":"x"}'},
+                }
+            ],
+        },
+        model_alias="qwen",
+    )
     assert run_case(case, reg)["pass"] is True
 
 
 def test_contains_mode_tolerates_extra_text(store, reg):
     MODE["text"] = "well, hello there"
     try:
-        case = _case(store, comparison={"text": "contains", "tool_calls": "exact"},
-                     expected={"text": "hello", "tool_calls": [], "finish_reason": "stop"})
+        case = _case(
+            store,
+            comparison={"text": "contains", "tool_calls": "exact"},
+            expected={"text": "hello", "tool_calls": [], "finish_reason": "stop"},
+        )
         assert run_case(case, reg)["pass"] is True
     finally:
         MODE["text"] = "hello"
 
 
 def test_ignore_mode_does_not_compare_text(store, reg):
-    case = _case(store, comparison={"text": "ignore", "tool_calls": "exact"},
-                 expected={"text": "anything", "tool_calls": [], "finish_reason": "stop"})
+    case = _case(
+        store,
+        comparison={"text": "ignore", "tool_calls": "exact"},
+        expected={"text": "anything", "tool_calls": [], "finish_reason": "stop"},
+    )
     assert run_case(case, reg)["pass"] is True
 
 

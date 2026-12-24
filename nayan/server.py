@@ -37,8 +37,12 @@ from .gateway import install as install_gateway
 from .registry import REGISTRY_PATH, Registry
 from .routing import Policy, Rule
 from .runs import Event, RunStore, new_event_id
-from .investigate import (RegressionStore, investigate_call, replay_call,
-                          run_case as run_regression_case)
+from .investigate import (
+    RegressionStore,
+    investigate_call,
+    replay_call,
+    run_case as run_regression_case,
+)
 from .interp import ExperimentStore, activation_patch
 from .backends import (
     BackendError,
@@ -100,7 +104,8 @@ POLICY = _load_policy()
 def _save_policy() -> None:
     REGISTRY_PATH.parent.mkdir(parents=True, exist_ok=True)
     REGISTRY_PATH.with_name("routing.json").write_text(
-        json.dumps(POLICY.to_dict(), indent=2), encoding="utf-8")
+        json.dumps(POLICY.to_dict(), indent=2), encoding="utf-8"
+    )
 
 
 def enable_gateway() -> str:
@@ -111,6 +116,7 @@ def enable_gateway() -> str:
     app.state.gateway_key = REGISTRY.gateway_key
     install_gateway(app, REGISTRY, POLICY, STORE, REGISTRY.gateway_key)
     return REGISTRY.gateway_key
+
 
 # ---------------------------------------------------------------------------
 # Security
@@ -144,8 +150,14 @@ def _allowed_hosts() -> set[str]:
 
 #: in a public demo, browsing is fine and changing things is not
 READ_ONLY = os.environ.get("NAYAN_READ_ONLY", "").lower() in ("1", "true", "yes")
-_READ_ONLY_ALLOWED = ("/api/run", "/api/run/stream", "/api/tokenize",
-                      "/api/models/card", "/api/weights", "/api/search")
+_READ_ONLY_ALLOWED = (
+    "/api/run",
+    "/api/run/stream",
+    "/api/tokenize",
+    "/api/models/card",
+    "/api/weights",
+    "/api/search",
+)
 
 
 def _read_only_ok(path: str) -> bool:
@@ -693,6 +705,7 @@ def add_model(req: ModelIn) -> dict:
     if req.api_key_env and not re.match(r"^[A-Z][A-Z0-9_]{0,63}$", req.api_key_env):
         raise HTTPException(400, "api_key_env must look like OPENAI_API_KEY")
     from .registry import ModelEntry
+
     try:
         # the registry validates the URL in __post_init__: scheme, credentials,
         # metadata addresses and link-local space
@@ -786,10 +799,19 @@ def add_event(run_id: str, req: EventIn) -> dict:
                 "terminal event and it is not overwritten",
             )
     try:
-        ev = Event(id=new_event_id(), run_id=run_id, at=time.time(), type=req.type,
-                   source="reported", call_id=req.call_id, parent_id=req.parent_id,
-                   tool=req.tool, duration_ms=req.duration_ms, data=req.data,
-                   error=req.error)
+        ev = Event(
+            id=new_event_id(),
+            run_id=run_id,
+            at=time.time(),
+            type=req.type,
+            source="reported",
+            call_id=req.call_id,
+            parent_id=req.parent_id,
+            tool=req.tool,
+            duration_ms=req.duration_ms,
+            data=req.data,
+            error=req.error,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     STORE.record_event(ev)
@@ -804,8 +826,9 @@ class InvestigateIn(BaseModel):
 @app.post("/api/runs/{run_id}/calls/{call_id}/investigate")
 def investigate(run_id: str, call_id: str, req: InvestigateIn) -> dict:
     try:
-        return investigate_call(STORE, run_id, call_id, req.model, req.max_new_tokens,
-                                save_trace=_save_trace)
+        return investigate_call(
+            STORE, run_id, call_id, req.model, req.max_new_tokens, save_trace=_save_trace
+        )
     except KeyError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
@@ -830,7 +853,7 @@ class CaseIn(BaseModel):
     run_id: str
     call_id: str
     name: str = ""
-    comparison: str = "exact"      # exact | contains | ignore
+    comparison: str = "exact"  # exact | contains | ignore
 
 
 class PatchIn(BaseModel):
@@ -852,11 +875,19 @@ def patch_experiment(req: PatchIn) -> dict:
     before, after, and with the clean vector patched into the corrupted run.
     """
     try:
-        res = activation_patch(req.model, req.clean, req.corrupted, req.layer,
-                               req.target, req.position, req.run_id, req.call_id)
+        res = activation_patch(
+            req.model,
+            req.clean,
+            req.corrupted,
+            req.layer,
+            req.target,
+            req.position,
+            req.run_id,
+            req.call_id,
+        )
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
-    except Exception as exc:                              # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         raise HTTPException(503, f"{type(exc).__name__}: {exc}") from exc
     EXPERIMENTS.add(res)
     return res.to_dict()
@@ -962,8 +993,9 @@ def static(path: str) -> FileResponse:
     return FileResponse(target)
 
 
-def main(host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True,
-         gateway: bool = False) -> None:
+def main(
+    host: str = "127.0.0.1", port: int = 8765, open_browser: bool = True, gateway: bool = False
+) -> None:
     import uvicorn
 
     url = f"http://{host}:{port}"

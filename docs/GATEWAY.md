@@ -27,11 +27,11 @@ from openai import OpenAI
 client = OpenAI(base_url="http://127.0.0.1:8765/v1", api_key="nayan-...")
 
 r = client.chat.completions.create(
-    model="auto",                      # or a registered alias
+    model="auto",  # or a registered alias
     messages=[{"role": "user", "content": "write a binary search in python"}],
     extra_headers={
-        "X-Nayan-Task": "coding",      # what routing rules match on
-        "X-Nayan-Run": "session-42",   # groups these calls into one run
+        "X-Nayan-Task": "coding",  # what routing rules match on
+        "X-Nayan-Run": "session-42",  # groups these calls into one run
     },
 )
 ```

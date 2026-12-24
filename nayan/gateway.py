@@ -43,14 +43,14 @@ router = APIRouter()
 _STATE: dict[str, Any] = {}
 
 
-def build_router(registry: Registry, policy: Policy, store: RunStore,
-                 gateway_key: str) -> APIRouter:
+def build_router(
+    registry: Registry, policy: Policy, store: RunStore, gateway_key: str
+) -> APIRouter:
     _STATE.update(registry=registry, policy=policy, store=store, key=gateway_key)
     return router
 
 
-def install(app, registry: Registry, policy: Policy, store: RunStore,
-            gateway_key: str) -> None:
+def install(app, registry: Registry, policy: Policy, store: RunStore, gateway_key: str) -> None:
     """Attach the gateway routes to an app.
 
     FastAPI 0.168 wraps included routers in an internal object that does not
@@ -93,18 +93,26 @@ def _task_from(headers: dict[str, str], body: dict[str, Any]) -> str | None:
 
 def _usage_of(payload: dict[str, Any]) -> dict[str, Any]:
     u = payload.get("usage") or {}
-    return {k: u.get(k) for k in ("prompt_tokens", "completion_tokens", "total_tokens")
-            if u.get(k) is not None}
+    return {
+        k: u.get(k)
+        for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+        if u.get(k) is not None
+    }
 
 
-def _emit(store: RunStore, run_id: str, kind: str, at: float | None = None,
-          **fields: Any) -> None:
+def _emit(store: RunStore, run_id: str, kind: str, at: float | None = None, **fields: Any) -> None:
     """Record one event. Never raises: a broken trace must not break a request."""
     try:
-        store.record_event(Event(id=new_event_id(), run_id=run_id,
-                                 at=at if at is not None else time.time(),
-                                 type=kind, **fields))
-    except Exception:                                     # noqa: BLE001
+        store.record_event(
+            Event(
+                id=new_event_id(),
+                run_id=run_id,
+                at=at if at is not None else time.time(),
+                type=kind,
+                **fields,
+            )
+        )
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -118,8 +126,9 @@ def _absorb_tool_deltas(slots: dict[int, dict[str, Any]], deltas) -> None:
     """
     for d in deltas or []:
         idx = int(d.get("index", 0) or 0)
-        slot = slots.setdefault(idx, {"id": None, "type": "function",
-                                      "function": {"name": "", "arguments": ""}})
+        slot = slots.setdefault(
+            idx, {"id": None, "type": "function", "function": {"name": "", "arguments": ""}}
+        )
         if d.get("id"):
             slot["id"] = d["id"]
         if d.get("type"):
@@ -153,10 +162,8 @@ def _observe_tool_results(store: RunStore, run_id: str, messages: list[Any]) -> 
             for c in (e.data or {}).get("calls") or []:
                 cid = c.get("id")
                 if cid:
-                    pending[cid] = (e.call_id,
-                                    (c.get("function") or {}).get("name") or "?")
-        seen = {(x.data or {}).get("tool_call_id") for x in run.events
-                if x.type == "tool_observed"}
+                    pending[cid] = (e.call_id, (c.get("function") or {}).get("name") or "?")
+        seen = {(x.data or {}).get("tool_call_id") for x in run.events if x.type == "tool_observed"}
         for m in messages or []:
             if not isinstance(m, dict) or m.get("role") != "tool":
                 continue
@@ -166,12 +173,21 @@ def _observe_tool_results(store: RunStore, run_id: str, messages: list[Any]) -> 
             content = m.get("content")
             text = content if isinstance(content, str) else json.dumps(content, default=str)
             call_id, name = pending[cid]
-            _emit(store, run_id, "tool_observed", call_id=call_id, tool=name,
-                  data={"tool_call_id": cid, "chars": len(text),
-                        "digest": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16],
-                        "preview": text[:160],
-                        "note": "the model was told this; the tool was not observed running"})
-    except Exception:                                     # noqa: BLE001
+            _emit(
+                store,
+                run_id,
+                "tool_observed",
+                call_id=call_id,
+                tool=name,
+                data={
+                    "tool_call_id": cid,
+                    "chars": len(text),
+                    "digest": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16],
+                    "preview": text[:160],
+                    "note": "the model was told this; the tool was not observed running",
+                },
+            )
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -186,11 +202,19 @@ def _sse_error(message: str) -> bytes:
 def list_models(authorization: str | None = Header(default=None)) -> dict[str, Any]:
     _check(authorization)
     now = int(time.time())
-    return {"object": "list", "data": [
-        {"id": m.alias, "object": "model", "created": now,
-         "owned_by": m.provider, "root": m.model}
-        for m in _STATE["registry"].models
-    ]}
+    return {
+        "object": "list",
+        "data": [
+            {
+                "id": m.alias,
+                "object": "model",
+                "created": now,
+                "owned_by": m.provider,
+                "root": m.model,
+            }
+            for m in _STATE["registry"].models
+        ],
+    }
 
 
 @router.post("/v1/chat/completions")
@@ -213,9 +237,15 @@ async def chat_completions(
     if not isinstance(messages, list) or not messages:
         return _error("messages must be a non-empty list")
 
-    hdrs = {k: v for k, v in (
-        ("x-nayan-task", x_nayan_task), ("x-nayan-run", x_nayan_run),
-        ("x-nayan-app", x_nayan_app)) if v}
+    hdrs = {
+        k: v
+        for k, v in (
+            ("x-nayan-task", x_nayan_task),
+            ("x-nayan-run", x_nayan_run),
+            ("x-nayan-app", x_nayan_app),
+        )
+        if v
+    }
     task = _task_from(hdrs, body)
     requested = body.get("model")
     known = registry.aliases()
@@ -225,7 +255,8 @@ async def chat_completions(
         return _error(
             "no model could be selected: the request named no registered alias, "
             f"no rule matched task {task!r}, and no default is set",
-            kind="routing_error", code=422,
+            kind="routing_error",
+            code=422,
         )
 
     entry = registry.get(decision.model)
@@ -242,8 +273,13 @@ async def chat_completions(
     # land in the timeline in a readable order rather than microseconds apart
     now = time.time()
     call = Call(
-        id=new_call_id(), at=now, requested_model=requested, task=task,
-        decision=decision.to_dict(), headers=hdrs, streamed=stream,
+        id=new_call_id(),
+        at=now,
+        requested_model=requested,
+        task=task,
+        decision=decision.to_dict(),
+        headers=hdrs,
+        streamed=stream,
         request={
             "messages": messages,
             "params": {k: v for k, v in body.items() if k not in ("messages", "model")},
@@ -259,16 +295,36 @@ async def chat_completions(
     # wall-clock for the timeline; `started` is a monotonic clock for latency
     first_call = store.get(run_id) is None
     if first_call:
-        _emit(store, run_id, "run_started", at=now, source="observed",
-              data={"app": app_name, "requested": requested, "task": task})
-    _emit(store, run_id, "routing_decision", at=now, call_id=call.id,
-          model=decision.model, data=decision.to_dict())
-    _emit(store, run_id, "model_request", at=now, call_id=call.id,
-          model=decision.model, data={"messages": len(messages), "stream": stream,
-                                      "upstream_model": entry.model})
+        _emit(
+            store,
+            run_id,
+            "run_started",
+            at=now,
+            source="observed",
+            data={"app": app_name, "requested": requested, "task": task},
+        )
+    _emit(
+        store,
+        run_id,
+        "routing_decision",
+        at=now,
+        call_id=call.id,
+        model=decision.model,
+        data=decision.to_dict(),
+    )
+    _emit(
+        store,
+        run_id,
+        "model_request",
+        at=now,
+        call_id=call.id,
+        model=decision.model,
+        data={"messages": len(messages), "stream": stream, "upstream_model": entry.model},
+    )
 
     # ---- streaming -----------------------------------------------------
     if stream:
+
         async def relay() -> AsyncIterator[bytes]:
             text_parts: list[str] = []
             tool_slots: dict[int, dict[str, Any]] = {}
@@ -283,15 +339,24 @@ async def chat_completions(
                     forwarded = False
                     try:
                         async with httpx.AsyncClient(timeout=None) as client:
-                            async with client.stream("POST", target.chat_url, json=dict(payload, model=target.model),
-                                                     headers=target.headers()) as upstream:
+                            async with client.stream(
+                                "POST",
+                                target.chat_url,
+                                json=dict(payload, model=target.model),
+                                headers=target.headers(),
+                            ) as upstream:
                                 if upstream.status_code >= 400:
                                     detail = (await upstream.aread()).decode("utf-8", "replace")
                                     if i == 0 and len(attempts) > 1:
                                         call.error = f"upstream {upstream.status_code}"
-                                        _emit(store, run_id, "fallback_used", call_id=call.id,
-                                              model=alias, data={"from": decision.model,
-                                                                 "reason": call.error})
+                                        _emit(
+                                            store,
+                                            run_id,
+                                            "fallback_used",
+                                            call_id=call.id,
+                                            model=alias,
+                                            data={"from": decision.model, "reason": call.error},
+                                        )
                                         continue
                                     call.error = f"upstream {upstream.status_code}: {detail[:300]}"
                                     yield _sse_error(call.error)
@@ -321,39 +386,69 @@ async def chat_completions(
                                 if alias != decision.model:
                                     call.fallback_used = alias
                                 return
-                    except Exception as exc:                      # noqa: BLE001
+                    except Exception as exc:  # noqa: BLE001
                         # only safe to try the fallback if nothing reached the client
                         if not forwarded and i == 0 and len(attempts) > 1:
                             call.error = f"{type(exc).__name__}: {exc}"
-                            _emit(store, run_id, "fallback_used", call_id=call.id,
-                                  model=attempts[1][1],
-                                  data={"from": decision.model, "reason": call.error})
+                            _emit(
+                                store,
+                                run_id,
+                                "fallback_used",
+                                call_id=call.id,
+                                model=attempts[1][1],
+                                data={"from": decision.model, "reason": call.error},
+                            )
                             continue
-                        call.error = (f"{type(exc).__name__}: {exc}" if not forwarded else
-                                      "stream interrupted after output started; "
-                                      "not restarted, because bytes had already been sent")
+                        call.error = (
+                            f"{type(exc).__name__}: {exc}"
+                            if not forwarded
+                            else "stream interrupted after output started; "
+                            "not restarted, because bytes had already been sent"
+                        )
                         yield _sse_error(call.error)
                         return
             finally:
                 call.latency_ms = round((time.perf_counter() - started) * 1000, 1)
                 assembled = [tool_slots[k] for k in sorted(tool_slots)]
-                call.response = {"text": "".join(text_parts), "tool_calls": assembled,
-                                 "finish_reason": finish, "usage": None}
+                call.response = {
+                    "text": "".join(text_parts),
+                    "tool_calls": assembled,
+                    "finish_reason": finish,
+                    "usage": None,
+                }
                 store.record(run_id, call, app_name)
-                _emit(store, run_id, "model_response", call_id=call.id,
-                      model=call.served_by or decision.model, duration_ms=call.latency_ms,
-                      error=call.error,
-                      data={"chars": len(call.response["text"]),
-                            "tool_calls": len(assembled), "streamed": True})
+                _emit(
+                    store,
+                    run_id,
+                    "model_response",
+                    call_id=call.id,
+                    model=call.served_by or decision.model,
+                    duration_ms=call.latency_ms,
+                    error=call.error,
+                    data={
+                        "chars": len(call.response["text"]),
+                        "tool_calls": len(assembled),
+                        "streamed": True,
+                    },
+                )
                 if assembled:
-                    _emit(store, run_id, "tool_requested", call_id=call.id,
-                          model=call.served_by or decision.model,
-                          data={"calls": assembled,
-                                "note": "the model asked for a tool; nayan did not run it"})
+                    _emit(
+                        store,
+                        run_id,
+                        "tool_requested",
+                        call_id=call.id,
+                        model=call.served_by or decision.model,
+                        data={
+                            "calls": assembled,
+                            "note": "the model asked for a tool; nayan did not run it",
+                        },
+                    )
 
-        return StreamingResponse(relay(), media_type="text/event-stream",
-                                 headers={"X-Nayan-Run": run_id,
-                                          "X-Nayan-Model": decision.model})
+        return StreamingResponse(
+            relay(),
+            media_type="text/event-stream",
+            headers={"X-Nayan-Run": run_id, "X-Nayan-Model": decision.model},
+        )
 
     # ---- one shot ------------------------------------------------------
     try:
@@ -367,20 +462,26 @@ async def chat_completions(
             store.record(run_id, call, app_name)
             return _error(f"upstream unreachable: {call.error}", "upstream_error", 502)
         call.fallback_used = fallback
-        _emit(store, run_id, "fallback_used", call_id=call.id,
-              model=fallback, data={"from": decision.model, "reason": call.error})
+        _emit(
+            store,
+            run_id,
+            "fallback_used",
+            call_id=call.id,
+            model=fallback,
+            data={"from": decision.model, "reason": call.error},
+        )
         entry = registry.get(fallback)
         payload["model"] = entry.model
         try:
             async with httpx.AsyncClient(timeout=300.0) as client:
                 r = await client.post(entry.chat_url, json=payload, headers=entry.headers())
             call.error = None
-        except Exception as exc2:                         # noqa: BLE001
+        except Exception as exc2:  # noqa: BLE001
             call.latency_ms = round((time.perf_counter() - started) * 1000, 1)
             call.error = f"fallback also failed: {type(exc2).__name__}: {exc2}"
             store.record(run_id, call, app_name)
             return _error(call.error, "upstream_error", 502)
-    except Exception as exc:                              # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         call.latency_ms = round((time.perf_counter() - started) * 1000, 1)
         call.error = f"{type(exc).__name__}: {exc}"
         store.record(run_id, call, app_name)
@@ -406,16 +507,32 @@ async def chat_completions(
         call.error = f"upstream {r.status_code}: {str(data)[:300]}"
     call.served_by = call.fallback_used or decision.model
     store.record(run_id, call, app_name)
-    _emit(store, run_id, "model_response", call_id=call.id,
-          model=call.served_by or decision.model,
-          duration_ms=call.latency_ms, error=call.error,
-          data={"chars": len(call.response["text"]),
-                "tool_calls": len(call.response["tool_calls"]),
-                "usage": call.response["usage"]})
+    _emit(
+        store,
+        run_id,
+        "model_response",
+        call_id=call.id,
+        model=call.served_by or decision.model,
+        duration_ms=call.latency_ms,
+        error=call.error,
+        data={
+            "chars": len(call.response["text"]),
+            "tool_calls": len(call.response["tool_calls"]),
+            "usage": call.response["usage"],
+        },
+    )
     if call.response["tool_calls"]:
-        _emit(store, run_id, "tool_requested", call_id=call.id, model=decision.model,
-              data={"calls": call.response["tool_calls"],
-                    "note": "the model asked for a tool; nayan did not run it"})
+        _emit(
+            store,
+            run_id,
+            "tool_requested",
+            call_id=call.id,
+            model=decision.model,
+            data={
+                "calls": call.response["tool_calls"],
+                "note": "the model asked for a tool; nayan did not run it",
+            },
+        )
 
     out = JSONResponse(data, status_code=r.status_code)
     out.headers["X-Nayan-Run"] = run_id

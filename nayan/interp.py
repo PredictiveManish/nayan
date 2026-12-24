@@ -39,7 +39,7 @@ class PatchResult:
     clean_prompt: str = ""
     corrupted_prompt: str = ""
     layer: int = 0
-    position: int = -1          # token index in the corrupted prompt
+    position: int = -1  # token index in the corrupted prompt
     target_token: str = ""
     target_id: int = 0
     clean_prob: float = 0.0
@@ -172,8 +172,9 @@ def _logits_with_patch(model, ids: list[int], layer: int, position: int, vector)
         handle.remove()
 
 
-def patch_score(model, ids_clean: list[int], ids_corrupted: list[int],
-                layer: int, position: int, target_id: int) -> dict[str, float | None]:
+def patch_score(
+    model, ids_clean: list[int], ids_corrupted: list[int], layer: int, position: int, target_id: int
+) -> dict[str, float | None]:
     """Measure the target token's probability before, after and patched.
 
     The vector patched in is the clean run's residual at the same layer, last
@@ -184,8 +185,9 @@ def patch_score(model, ids_clean: list[int], ids_corrupted: list[int],
 
     n_layers = int(model.config.num_hidden_layers)
     if not (0 <= position < len(ids_corrupted)):
-        raise ValueError(f"position {position} is outside the corrupted prompt "
-                         f"({len(ids_corrupted)} tokens)")
+        raise ValueError(
+            f"position {position} is outside the corrupted prompt ({len(ids_corrupted)} tokens)"
+        )
 
     clean = _logits(model, ids_clean)
     corrupted = _logits(model, ids_corrupted)
@@ -198,8 +200,7 @@ def patch_score(model, ids_clean: list[int], ids_corrupted: list[int],
         return torch.softmax(logits[-1], dim=-1)
 
     cp, xp, pp = probs_at(clean), probs_at(corrupted), probs_at(patched)
-    clean_p, corr_p, patch_p = (float(cp[target_id]), float(xp[target_id]),
-                                float(pp[target_id]))
+    clean_p, corr_p, patch_p = (float(cp[target_id]), float(xp[target_id]), float(pp[target_id]))
 
     denom = clean_p - corr_p
     # a recovery only means something when the clean prompt actually raises the
@@ -211,7 +212,9 @@ def patch_score(model, ids_clean: list[int], ids_corrupted: list[int],
         recovery = (patch_p - corr_p) / denom
 
     return {
-        "clean_prob": clean_p, "corrupted_prob": corr_p, "patched_prob": patch_p,
+        "clean_prob": clean_p,
+        "corrupted_prob": corr_p,
+        "patched_prob": patch_p,
         "clean_logit": float(clean[-1, target_id]),
         "corrupted_logit": float(corrupted[-1, target_id]),
         "patched_logit": float(patched[-1, target_id]),
@@ -222,9 +225,16 @@ def patch_score(model, ids_clean: list[int], ids_corrupted: list[int],
 # ---------------------------------------------------------------------------
 # the experiment: model id in, PatchResult out
 # ---------------------------------------------------------------------------
-def activation_patch(model_id: str, clean: str, corrupted: str, layer: int,
-                     target: str, position: int | None = None,
-                     run_id: str | None = None, call_id: str | None = None) -> PatchResult:
+def activation_patch(
+    model_id: str,
+    clean: str,
+    corrupted: str,
+    layer: int,
+    target: str,
+    position: int | None = None,
+    run_id: str | None = None,
+    call_id: str | None = None,
+) -> PatchResult:
     """Run one patching experiment against a Hugging Face model."""
     from .backends import open_backend
 
@@ -261,8 +271,10 @@ def activation_patch(model_id: str, clean: str, corrupted: str, layer: int,
         tokens_corrupted=ids_corrupt,
         run_id=run_id,
         call_id=call_id,
-        note=("recovery = (patched - corrupted) / (clean - corrupted) on the "
-              "target token's probability at the final position; one site, "
-              "evidence not proof"),
+        note=(
+            "recovery = (patched - corrupted) / (clean - corrupted) on the "
+            "target token's probability at the final position; one site, "
+            "evidence not proof"
+        ),
         **scored,
     )

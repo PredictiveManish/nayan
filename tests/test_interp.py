@@ -11,16 +11,24 @@ import pytest
 torch = pytest.importorskip("torch")
 transformers = pytest.importorskip("transformers")
 
-from nayan.interp import (ExperimentStore, PatchResult, capture_residual,  # noqa: E402
-                          patch_score)
+from nayan.interp import (
+    ExperimentStore,
+    PatchResult,
+    capture_residual,  # noqa: E402
+    patch_score,
+)
 
 
 @pytest.fixture(scope="module")
 def tiny_model():
     torch.manual_seed(0)
     cfg = transformers.LlamaConfig(
-        vocab_size=64, hidden_size=32, intermediate_size=64,
-        num_hidden_layers=3, num_attention_heads=2, num_key_value_heads=2,
+        vocab_size=64,
+        hidden_size=32,
+        intermediate_size=64,
+        num_hidden_layers=3,
+        num_attention_heads=2,
+        num_key_value_heads=2,
         max_position_embeddings=64,
     )
     return transformers.LlamaForCausalLM(cfg).eval()
@@ -49,8 +57,9 @@ def test_patching_the_last_layer_reproduces_the_clean_prediction(tiny_model):
     with torch.no_grad():
         clean_logits = tiny_model(input_ids=torch.tensor([CLEAN])).logits[0, -1]
     target = int(clean_logits.argmax())
-    r = patch_score(tiny_model, CLEAN, CORRUPT, layer=2, position=len(CORRUPT) - 1,
-                    target_id=target)
+    r = patch_score(
+        tiny_model, CLEAN, CORRUPT, layer=2, position=len(CORRUPT) - 1, target_id=target
+    )
     assert r["recovery"] is not None
     assert r["recovery"] > 0.95, "the clean vector at the last layer is the clean answer"
     assert abs(r["patched_logit"] - r["clean_logit"]) < 0.05
@@ -75,11 +84,26 @@ def test_a_recovery_that_would_be_noise_is_none_not_a_number(tiny_model):
 # -- the experiment record --------------------------------------------------
 def test_an_experiment_keeps_what_is_needed_to_reproduce_it(tmp_path):
     store = ExperimentStore(path=tmp_path / "exp.json")
-    res = store.add(PatchResult(
-        id="exp_1", created_at=1.0, model_id="hf:tiny", clean_prompt="a", corrupted_prompt="b",
-        layer=2, position=3, target_token="x", target_id=7, n_layers=3,
-        clean_prob=0.4, corrupted_prob=0.1, patched_prob=0.35, recovery=0.83,
-        run_id="r1", call_id="c1"))
+    res = store.add(
+        PatchResult(
+            id="exp_1",
+            created_at=1.0,
+            model_id="hf:tiny",
+            clean_prompt="a",
+            corrupted_prompt="b",
+            layer=2,
+            position=3,
+            target_token="x",
+            target_id=7,
+            n_layers=3,
+            clean_prob=0.4,
+            corrupted_prob=0.1,
+            patched_prob=0.35,
+            recovery=0.83,
+            run_id="r1",
+            call_id="c1",
+        )
+    )
     got = store.get(res.id)
     assert got["model_id"] == "hf:tiny" and got["layer"] == 2 and got["recovery"] == 0.83
     assert got["run_id"] == "r1" and got["call_id"] == "c1"

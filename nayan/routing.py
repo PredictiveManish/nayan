@@ -23,17 +23,17 @@ from typing import Any
 
 @dataclass
 class Rule:
-    task: str                  # "coding", "summarise", ... matched case-insensitively
-    model: str                 # registry alias
-    priority: int = 100        # lower number wins
+    task: str  # "coding", "summarise", ... matched case-insensitively
+    model: str  # registry alias
+    priority: int = 100  # lower number wins
     enabled: bool = True
     note: str = ""
 
 
 @dataclass
 class Decision:
-    model: str                 # registry alias chosen
-    reason: str                # "explicit" | "rule" | "default"
+    model: str  # registry alias chosen
+    reason: str  # "explicit" | "rule" | "default"
     rule: dict[str, Any] | None = None
     task: str | None = None
     requested: str | None = None
@@ -47,7 +47,7 @@ class Decision:
 class Policy:
     rules: list[Rule] = field(default_factory=list)
     default: str = ""
-    fallback: str = ""         # tried once when the chosen model fails
+    fallback: str = ""  # tried once when the chosen model fails
 
     # -- editing ------------------------------------------------------------
     def add_rule(self, rule: Rule) -> Rule:
@@ -61,8 +61,11 @@ class Policy:
         return len(self.rules) != before
 
     def to_dict(self) -> dict[str, Any]:
-        return {"rules": [asdict(r) for r in self.rules],
-                "default": self.default, "fallback": self.fallback}
+        return {
+            "rules": [asdict(r) for r in self.rules],
+            "default": self.default,
+            "fallback": self.fallback,
+        }
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Policy":
@@ -78,24 +81,35 @@ class Policy:
     ) -> Decision | None:
         """Pick an alias. Returns None when nothing can be chosen."""
         if requested and requested in known:
-            return Decision(model=requested, reason="explicit", requested=requested,
-                            explanation=f"the request named {requested!r}, which is registered")
+            return Decision(
+                model=requested,
+                reason="explicit",
+                requested=requested,
+                explanation=f"the request named {requested!r}, which is registered",
+            )
 
         if task:
             for r in sorted(self.rules, key=lambda x: x.priority):
                 if r.enabled and r.task.lower() == task.lower() and r.model in known:
                     return Decision(
-                        model=r.model, reason="rule", task=task,
-                        rule=asdict(r), requested=requested,
+                        model=r.model,
+                        reason="rule",
+                        task=task,
+                        rule=asdict(r),
+                        requested=requested,
                         explanation=f"task {task!r} matched a rule pointing at {r.model!r} "
-                                    f"(priority {r.priority})",
+                        f"(priority {r.priority})",
                     )
 
         if self.default and self.default in known:
             why = "no task matched" if task else "no task was given"
-            return Decision(model=self.default, reason="default", task=task,
-                            requested=requested,
-                            explanation=f"{why}, so the default {self.default!r} was used")
+            return Decision(
+                model=self.default,
+                reason="default",
+                task=task,
+                requested=requested,
+                explanation=f"{why}, so the default {self.default!r} was used",
+            )
 
         return None
 

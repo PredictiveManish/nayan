@@ -28,16 +28,20 @@ RUNS_DIR = Path(os.environ.get("NAYAN_HOME", "~/.nayan")).expanduser() / "runs"
 
 #: header names whose values are never persisted
 SECRET_HEADERS = {
-    "authorization", "api-key", "x-api-key", "openai-api-key", "cookie",
-    "set-cookie", "proxy-authorization",
+    "authorization",
+    "api-key",
+    "x-api-key",
+    "openai-api-key",
+    "cookie",
+    "set-cookie",
+    "proxy-authorization",
 }
 
 _lock = threading.Lock()
 
 
 def _redact(headers: dict[str, str]) -> dict[str, str]:
-    return {k: ("<redacted>" if k.lower() in SECRET_HEADERS else v)
-            for k, v in headers.items()}
+    return {k: ("<redacted>" if k.lower() in SECRET_HEADERS else v) for k, v in headers.items()}
 
 
 def _digest(text: str) -> str:
@@ -46,10 +50,21 @@ def _digest(text: str) -> str:
 
 #: the vocabulary of an execution. Anything not in here is not an event.
 EVENT_TYPES = (
-    "run_started", "model_request", "routing_decision", "model_response",
-    "tool_requested", "tool_result", "tool_executed", "tool_observed",
-    "tool_failed", "tool_unconfirmed",
-    "fallback_used", "run_completed", "run_failed", "investigation", "replay",
+    "run_started",
+    "model_request",
+    "routing_decision",
+    "model_response",
+    "tool_requested",
+    "tool_result",
+    "tool_executed",
+    "tool_observed",
+    "tool_failed",
+    "tool_unconfirmed",
+    "fallback_used",
+    "run_completed",
+    "run_failed",
+    "investigation",
+    "replay",
 )
 
 #: who reported the event. "observed" means nayan saw it happen; "reported"
@@ -155,7 +170,7 @@ class Run:
                 calls = [{"function": {"name": e.tool or "?"}}]
             for c in calls:
                 cid = c.get("id")
-                name = ((c.get("function") or {}).get("name") or e.tool or "?")
+                name = (c.get("function") or {}).get("name") or e.tool or "?"
 
                 def matches(x, _cid=cid, _name=name, _call=e.call_id):
                     if x.call_id and _call and x.call_id != _call:
@@ -164,15 +179,31 @@ class Run:
                         return True
                     return x.tool == _name
 
-                executed = any(x.type in ("tool_executed", "tool_result") and matches(x)
-                               for x in self.events)
+                executed = any(
+                    x.type in ("tool_executed", "tool_result") and matches(x) for x in self.events
+                )
                 failed = any(x.type == "tool_failed" and matches(x) for x in self.events)
                 observed = any(x.type == "tool_observed" and matches(x) for x in self.events)
-                state = ("executed" if executed else "failed" if failed
-                         else "observed" if observed else "unconfirmed")
-                out.append({"call_id": e.call_id, "tool_call_id": cid, "tool": name,
-                            "state": state, "executed": executed,
-                            "observed": observed, "failed": failed})
+                state = (
+                    "executed"
+                    if executed
+                    else "failed"
+                    if failed
+                    else "observed"
+                    if observed
+                    else "unconfirmed"
+                )
+                out.append(
+                    {
+                        "call_id": e.call_id,
+                        "tool_call_id": cid,
+                        "tool": name,
+                        "state": state,
+                        "executed": executed,
+                        "observed": observed,
+                        "failed": failed,
+                    }
+                )
         return out
 
     @staticmethod
@@ -180,8 +211,9 @@ class Run:
         """True when this call was served by a model routing did not choose."""
         chosen = (c.decision or {}).get("model")
         served = c.served_by or c.fallback_used
-        return bool(c.fallback_used) or (served is not None and chosen is not None
-                                         and served != chosen)
+        return bool(c.fallback_used) or (
+            served is not None and chosen is not None and served != chosen
+        )
 
     def fallback_window(self) -> dict[str, Any] | None:
         """How long the agent ran on a model routing did not choose.
@@ -206,10 +238,12 @@ class Run:
             "last_at": last_fb,
             "seconds": round(max(0.0, end - first), 1),
             "still_on_fallback": still,
-            "models": sorted({(c.served_by or c.fallback_used) for c in fb
-                              if (c.served_by or c.fallback_used)}),
-            "intended": sorted({(c.decision or {}).get("model") for c in fb
-                                if (c.decision or {}).get("model")}),
+            "models": sorted(
+                {(c.served_by or c.fallback_used) for c in fb if (c.served_by or c.fallback_used)}
+            ),
+            "intended": sorted(
+                {(c.decision or {}).get("model") for c in fb if (c.decision or {}).get("model")}
+            ),
         }
 
     @property
@@ -241,17 +275,19 @@ class Run:
             "fallback_intended": (self.fallback_window() or {}).get("intended", []),
             "finished": self.finished,
             "events": len(self.events),
-            "tool_results": sum(1 for e in self.events
-                                if e.type == "tool_result" and e.source == "reported"),
-            "tokens": sum(int((c.response.get("usage") or {}).get("total_tokens") or 0)
-                          for c in self.calls),
+            "tool_results": sum(
+                1 for e in self.events if e.type == "tool_result" and e.source == "reported"
+            ),
+            "tokens": sum(
+                int((c.response.get("usage") or {}).get("total_tokens") or 0) for c in self.calls
+            ),
         }
 
 
 class RunStore:
-    def __init__(self, root: Path | None = None,
-                 capture_bodies: bool = True,
-                 retention_days: int = 7) -> None:
+    def __init__(
+        self, root: Path | None = None, capture_bodies: bool = True, retention_days: int = 7
+    ) -> None:
         self.root = Path(root or RUNS_DIR)
         self.root.mkdir(parents=True, exist_ok=True)
         self.capture_bodies = capture_bodies
@@ -269,8 +305,9 @@ class RunStore:
             if title and not run.title:
                 run.title = title[:120]
             run.calls.append(self._shape(call))
-            self._path(run_id).write_text(json.dumps(self._as_dict(run), indent=1),
-                                          encoding="utf-8")
+            self._path(run_id).write_text(
+                json.dumps(self._as_dict(run), indent=1), encoding="utf-8"
+            )
             return run
 
     def _shape(self, call: Call) -> Call:
@@ -283,8 +320,11 @@ class RunStore:
                 "messages": len(msgs),
                 "chars": sum(len(str(m.get("content", ""))) for m in msgs),
                 "digest": _digest(json.dumps(msgs, sort_keys=True)),
-                "params": {k: v for k, v in req.items()
-                           if k in ("temperature", "top_p", "max_tokens", "stream", "tools")},
+                "params": {
+                    k: v
+                    for k, v in req.items()
+                    if k in ("temperature", "top_p", "max_tokens", "stream", "tools")
+                },
             }
             resp = call.response or {}
             text = resp.get("text", "")
@@ -316,8 +356,9 @@ class RunStore:
             run = self.get(event.run_id) or Run(id=event.run_id, created_at=event.at)
             run.events.append(event)
             run.events.sort(key=lambda e: e.at)
-            self._path(event.run_id).write_text(json.dumps(self._as_dict(run), indent=1),
-                                                encoding="utf-8")
+            self._path(event.run_id).write_text(
+                json.dumps(self._as_dict(run), indent=1), encoding="utf-8"
+            )
             return run
 
     def timeline(self, run_id: str) -> list[dict[str, Any]]:
@@ -327,14 +368,23 @@ class RunStore:
             return []
         # same-millisecond events need a stable reading order: what started the
         # call, then the call itself, then what came back
-        order = {"run_started": 0, "routing_decision": 1, "model_request": 2,
-                 "call": 3, "fallback_used": 4, "model_response": 5,
-                 "tool_requested": 6, "tool_result": 7, "investigation": 8,
-                 "replay": 9, "run_completed": 10, "run_failed": 10}
+        order = {
+            "run_started": 0,
+            "routing_decision": 1,
+            "model_request": 2,
+            "call": 3,
+            "fallback_used": 4,
+            "model_response": 5,
+            "tool_requested": 6,
+            "tool_result": 7,
+            "investigation": 8,
+            "replay": 9,
+            "run_completed": 10,
+            "run_failed": 10,
+        }
         items: list[dict[str, Any]] = [dict(e.to_dict(), kind="event") for e in run.events]
         items += [dict(c.to_dict(), kind="call") for c in run.calls]
-        items.sort(key=lambda x: (x.get("at", 0),
-                                  order.get(x.get("type") or x.get("kind"), 99)))
+        items.sort(key=lambda x: (x.get("at", 0), order.get(x.get("type") or x.get("kind"), 99)))
         return items
 
     # -- reading ------------------------------------------------------------
@@ -354,9 +404,14 @@ class RunStore:
                 events.append(Event(**e))
             except (TypeError, ValueError):
                 continue
-        return Run(id=raw.get("id", run_id), created_at=raw.get("created_at", 0),
-                   app=raw.get("app", ""), title=raw.get("title", ""),
-                   calls=calls, events=events)
+        return Run(
+            id=raw.get("id", run_id),
+            created_at=raw.get("created_at", 0),
+            app=raw.get("app", ""),
+            title=raw.get("title", ""),
+            calls=calls,
+            events=events,
+        )
 
     def list(self, limit: int = 50) -> list[dict[str, Any]]:
         out = []
@@ -372,9 +427,16 @@ class RunStore:
                         events.append(Event(**e))
                     except (TypeError, ValueError):
                         continue
-                out.append(Run(id=raw.get("id", p.stem), created_at=raw.get("created_at", 0),
-                               app=raw.get("app", ""), title=raw.get("title", ""),
-                               calls=calls, events=events).summary())
+                out.append(
+                    Run(
+                        id=raw.get("id", p.stem),
+                        created_at=raw.get("created_at", 0),
+                        app=raw.get("app", ""),
+                        title=raw.get("title", ""),
+                        calls=calls,
+                        events=events,
+                    ).summary()
+                )
             except (OSError, ValueError, TypeError):
                 continue
         out.sort(key=lambda r: r["updated_at"], reverse=True)

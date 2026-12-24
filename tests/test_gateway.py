@@ -38,19 +38,33 @@ async def _chat(request: Request):
     user = next((m.get("content") for m in body["messages"] if m.get("role") == "user"), "")
     if body.get("stream"):
         from fastapi.responses import StreamingResponse
+
         def gen():
             for piece in ["echo", ": ", str(user)]:
-                yield f'data: {json.dumps({"choices": [{"delta": {"content": piece}}]})}\n\n'.encode()
+                yield f"data: {json.dumps({'choices': [{'delta': {'content': piece}}]})}\n\n".encode()
             yield b"data: [DONE]\n\n"
+
         return StreamingResponse(gen(), media_type="text/event-stream")
     msg = {"role": "assistant", "content": f"echo: {user}"}
     if body.get("tools"):
-        msg = {"role": "assistant", "content": None, "tool_calls": [
-            {"id": "call_1", "type": "function",
-             "function": {"name": body["tools"][0]["function"]["name"], "arguments": "{}"}}]}
-    return {"id": "x", "object": "chat.completion", "model": body.get("model"),
-            "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}}
+        msg = {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {"name": body["tools"][0]["function"]["name"], "arguments": "{}"},
+                }
+            ],
+        }
+    return {
+        "id": "x",
+        "object": "chat.completion",
+        "model": body.get("model"),
+        "choices": [{"index": 0, "message": msg, "finish_reason": "stop"}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5},
+    }
 
 
 def _free_port() -> int:
@@ -64,7 +78,9 @@ def _free_port() -> int:
 @pytest.fixture(scope="module")
 def upstream_url():
     port = _free_port()
-    server = uvicorn.Server(uvicorn.Config(UPSTREAM, host="127.0.0.1", port=port, log_level="error"))
+    server = uvicorn.Server(
+        uvicorn.Config(UPSTREAM, host="127.0.0.1", port=port, log_level="error")
+    )
     t = threading.Thread(target=server.run, daemon=True)
     t.start()
     for _ in range(100):
@@ -130,12 +146,16 @@ def test_fallback_is_never_the_same_model():
 # ---------------------------------------------------------------------------
 def test_a_key_is_never_written_to_disk(tmp_path):
     store = RunStore(root=tmp_path)
-    call = Call(id=new_call_id(), at=time.time(), requested_model="qwen", task=None,
-                decision={"model": "qwen"},
-                request={"messages": [{"role": "user", "content": "hi"}]},
-                response={"text": "hello"},
-                headers={"Authorization": "Bearer sk-live-secret",
-                         "X-Nayan-Task": "coding"})
+    call = Call(
+        id=new_call_id(),
+        at=time.time(),
+        requested_model="qwen",
+        task=None,
+        decision={"model": "qwen"},
+        request={"messages": [{"role": "user", "content": "hi"}]},
+        response={"text": "hello"},
+        headers={"Authorization": "Bearer sk-live-secret", "X-Nayan-Task": "coding"},
+    )
     store.record("run_x", call)
     raw = (tmp_path / "run_x.json").read_text(encoding="utf-8")
     assert "sk-live-secret" not in raw
@@ -145,9 +165,15 @@ def test_a_key_is_never_written_to_disk(tmp_path):
 
 def test_capture_bodies_off_keeps_only_shapes(tmp_path):
     store = RunStore(root=tmp_path, capture_bodies=False)
-    call = Call(id=new_call_id(), at=time.time(), requested_model="qwen", task=None,
-                decision={}, request={"messages": [{"role": "user", "content": "secret plan"}]},
-                response={"text": "the answer is 42"})
+    call = Call(
+        id=new_call_id(),
+        at=time.time(),
+        requested_model="qwen",
+        task=None,
+        decision={},
+        request={"messages": [{"role": "user", "content": "secret plan"}]},
+        response={"text": "the answer is 42"},
+    )
     store.record("run_y", call)
     raw = (tmp_path / "run_y.json").read_text(encoding="utf-8")
     assert "secret plan" not in raw and "the answer is 42" not in raw
@@ -156,11 +182,19 @@ def test_capture_bodies_off_keeps_only_shapes(tmp_path):
 
 def test_retention_deletes_old_runs(tmp_path):
     store = RunStore(root=tmp_path, retention_days=1)
-    call = Call(id=new_call_id(), at=0, requested_model=None, task=None, decision={},
-                request={}, response={})
+    call = Call(
+        id=new_call_id(),
+        at=0,
+        requested_model=None,
+        task=None,
+        decision={},
+        request={},
+        response={},
+    )
     store.record("old", call)
     p = tmp_path / "old.json"
     import os
+
     os.utime(p, (time.time() - 3 * 86400,) * 2)
     assert store.purge_expired() == 1
     assert not p.exists()
@@ -176,7 +210,9 @@ def gateway(tmp_path, upstream_url):
 
     reg = Registry(gateway_key="nayan-test-key")
     reg.add(ModelEntry(alias="qwen", model="qwen3:4b", base_url=upstream_url, provider="ollama"))
-    reg.add(ModelEntry(alias="llama", model="llama3.2:1b", base_url=upstream_url, provider="ollama"))
+    reg.add(
+        ModelEntry(alias="llama", model="llama3.2:1b", base_url=upstream_url, provider="ollama")
+    )
     policy = Policy(default="llama")
     policy.add_rule(Rule(task="coding", model="qwen", priority=10))
     store = RunStore(root=tmp_path / "runs")
@@ -191,7 +227,12 @@ AUTH = {"Authorization": "Bearer nayan-test-key"}
 
 def test_without_the_key_nothing_is_served(gateway):
     client, _, _ = gateway
-    assert client.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]}).status_code == 401
+    assert (
+        client.post(
+            "/v1/chat/completions", json={"messages": [{"role": "user", "content": "x"}]}
+        ).status_code
+        == 401
+    )
     assert client.get("/v1/models").status_code == 401
 
 
@@ -205,8 +246,11 @@ def test_models_lists_aliases(gateway):
 def test_a_coding_task_reaches_qwen(gateway):
     client, store, _ = gateway
     SEEN.clear()
-    r = client.post("/v1/chat/completions", headers={**AUTH, "X-Nayan-Task": "coding"},
-                    json={"messages": [{"role": "user", "content": "write a loop"}]})
+    r = client.post(
+        "/v1/chat/completions",
+        headers={**AUTH, "X-Nayan-Task": "coding"},
+        json={"messages": [{"role": "user", "content": "write a loop"}]},
+    )
 
     assert r.status_code == 200, r.text
     assert r.json()["choices"][0]["message"]["content"] == "echo: write a loop"
@@ -216,16 +260,21 @@ def test_a_coding_task_reaches_qwen(gateway):
 
 def test_no_task_uses_the_default(gateway):
     client, _, _ = gateway
-    r = client.post("/v1/chat/completions", headers=AUTH,
-                    json={"messages": [{"role": "user", "content": "hello"}]})
+    r = client.post(
+        "/v1/chat/completions",
+        headers=AUTH,
+        json={"messages": [{"role": "user", "content": "hello"}]},
+    )
     assert r.headers["x-nayan-model"] == "llama"
 
 
 def test_the_call_is_recorded_with_its_reason(gateway):
     client, store, _ = gateway
-    r = client.post("/v1/chat/completions", headers={**AUTH, "X-Nayan-Task": "coding",
-                                                     "X-Nayan-Run": "run-abc"},
-                    json={"messages": [{"role": "user", "content": "hi"}]})
+    r = client.post(
+        "/v1/chat/completions",
+        headers={**AUTH, "X-Nayan-Task": "coding", "X-Nayan-Run": "run-abc"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
     run = store.get("run-abc")
     assert run is not None and len(run.calls) == 1
     call = run.calls[0]
@@ -236,9 +285,12 @@ def test_the_call_is_recorded_with_its_reason(gateway):
 
 def test_streaming_is_relayed_and_assembled(gateway):
     client, store, _ = gateway
-    with client.stream("POST", "/v1/chat/completions",
-                       headers={**AUTH, "X-Nayan-Run": "run-stream"},
-                       json={"messages": [{"role": "user", "content": "yo"}], "stream": True}) as r:
+    with client.stream(
+        "POST",
+        "/v1/chat/completions",
+        headers={**AUTH, "X-Nayan-Run": "run-stream"},
+        json={"messages": [{"role": "user", "content": "yo"}], "stream": True},
+    ) as r:
         body = b"".join(r.iter_bytes()).decode()
     assert "data: [DONE]" in body
     run = store.get("run-stream")
@@ -249,8 +301,11 @@ def test_streaming_is_relayed_and_assembled(gateway):
 def test_tool_calls_are_captured(gateway):
     client, store, _ = gateway
     tools = [{"type": "function", "function": {"name": "search", "parameters": {}}}]
-    client.post("/v1/chat/completions", headers={**AUTH, "X-Nayan-Run": "run-tool"},
-                json={"messages": [{"role": "user", "content": "find it"}], "tools": tools})
+    client.post(
+        "/v1/chat/completions",
+        headers={**AUTH, "X-Nayan-Run": "run-tool"},
+        json={"messages": [{"role": "user", "content": "find it"}], "tools": tools},
+    )
     call = store.get("run-tool").calls[0]
     assert call.response["tool_calls"][0]["function"]["name"] == "search"
 
@@ -258,8 +313,9 @@ def test_tool_calls_are_captured(gateway):
 def test_nothing_selectable_is_a_clear_error(gateway):
     client, _, reg = gateway
     reg.models.clear()
-    r = client.post("/v1/chat/completions", headers=AUTH,
-                    json={"messages": [{"role": "user", "content": "x"}]})
+    r = client.post(
+        "/v1/chat/completions", headers=AUTH, json={"messages": [{"role": "user", "content": "x"}]}
+    )
     assert r.status_code == 422
     assert "no model could be selected" in r.json()["error"]["message"]
 
@@ -274,7 +330,10 @@ def test_an_unreachable_model_uses_the_fallback_once(tmp_path):
     app = F()
     install_gateway(app, reg, policy, RunStore(root=tmp_path), "k")
     c = TestClient(app)
-    r = c.post("/v1/chat/completions", headers={"Authorization": "Bearer k"},
-               json={"messages": [{"role": "user", "content": "x"}]})
+    r = c.post(
+        "/v1/chat/completions",
+        headers={"Authorization": "Bearer k"},
+        json={"messages": [{"role": "user", "content": "x"}]},
+    )
     assert r.status_code == 502
     assert "fallback" not in r.json()["error"]["message"], "a model must never fall back to itself"

@@ -536,8 +536,9 @@ def watch(
     host: str = typer.Option("127.0.0.1", help="bind address"),
     port: int = typer.Option(8765, help="port"),
     open_browser: bool = typer.Option(True, "--open/--no-open"),
-    gateway: bool = typer.Option(False, "--gateway",
-                                 help="also accept OpenAI-compatible calls from agents"),
+    gateway: bool = typer.Option(
+        False, "--gateway", help="also accept OpenAI-compatible calls from agents"
+    ),
 ) -> None:
     """Start the dashboard."""
     from .server import main
@@ -568,7 +569,7 @@ def patch(
 
     try:
         res = activation_patch(model, clean, corrupted, layer, target, position)
-    except Exception as exc:                              # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         console.print(f"[red]{type(exc).__name__}: {exc}[/red]")
         raise typer.Exit(1) from exc
 
@@ -583,12 +584,17 @@ def patch(
     table.add_row("clean probability", f"{res.clean_prob:.4f}")
     table.add_row("corrupted probability", f"{res.corrupted_prob:.4f}")
     table.add_row("patched probability", f"{res.patched_prob:.4f}")
-    rec = "not meaningful (clean does not beat corrupted)" if res.recovery is None \
+    rec = (
+        "not meaningful (clean does not beat corrupted)"
+        if res.recovery is None
         else f"{res.recovery:.3f}"
+    )
     table.add_row("recovery", rec)
     console.print(table)
-    console.print("[dim]recovery is evidence about one site, not a proof. saved as "
-                  f"{res.id} in ~/.nayan/experiments.json[/dim]")
+    console.print(
+        "[dim]recovery is evidence about one site, not a proof. saved as "
+        f"{res.id} in ~/.nayan/experiments.json[/dim]"
+    )
 
 
 @app.command()

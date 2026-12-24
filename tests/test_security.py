@@ -137,42 +137,57 @@ def test_provider_cannot_be_repointed_silently(good):
 
 
 # -- file paths --------------------------------------------------------------
-@pytest.mark.parametrize("path", [
-    "/etc/passwd",
-    "/proc/self/environ",
-    # a drive path is absolute only on Windows; on POSIX it is a relative name
-    pytest.param(r"C:\Windows\System32\drivers\etc\hosts",
-                 marks=pytest.mark.skipif(os.name != "nt", reason="POSIX: not an absolute path")),
-])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/etc/passwd",
+        "/proc/self/environ",
+        # a drive path is absolute only on Windows; on POSIX it is a relative name
+        pytest.param(
+            r"C:\Windows\System32\drivers\etc\hosts",
+            marks=pytest.mark.skipif(os.name != "nt", reason="POSIX: not an absolute path"),
+        ),
+    ],
+)
 def test_weights_refuses_paths_outside_model_folders(good, path):
     r = good.get("/api/weights/map", params={"model": f"gguf:{path}"})
     assert r.status_code == 403
 
 
 # -- upstream URLs (SSRF) ---------------------------------------------------
-@pytest.mark.parametrize("url", [
-    "http://169.254.169.254/latest/meta-data",     # cloud metadata
-    "http://metadata.google.internal/v1",
-    "http://0.0.0.0:11434/v1",
-    "ftp://example.com/v1",
-    "http://user:pass@localhost:11434/v1",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://169.254.169.254/latest/meta-data",  # cloud metadata
+        "http://metadata.google.internal/v1",
+        "http://0.0.0.0:11434/v1",
+        "ftp://example.com/v1",
+        "http://user:pass@localhost:11434/v1",
+    ],
+)
 def test_registry_refuses_endpoints_that_are_not_model_servers(good, url):
-    r = good.post("/api/registry/models",
-                  json={"alias": "x", "model": "m", "base_url": url})
+    r = good.post("/api/registry/models", json={"alias": "x", "model": "m", "base_url": url})
     assert r.status_code == 400, url
 
 
-@pytest.mark.parametrize("url", [
-    "http://localhost:11434/v1",
-    "http://127.0.0.1:8000/v1",
-    "http://192.168.1.50:1234/v1",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost:11434/v1",
+        "http://127.0.0.1:8000/v1",
+        "http://192.168.1.50:1234/v1",
+    ],
+)
 def test_local_and_private_inference_endpoints_are_allowed(good, url):
     """Ollama and vLLM live here; blocking them would break the main use case."""
-    r = good.post("/api/registry/models",
-                  json={"alias": "local-" + url.split("//")[1].split(":")[0].replace(".", "-"),
-                        "model": "m", "base_url": url})
+    r = good.post(
+        "/api/registry/models",
+        json={
+            "alias": "local-" + url.split("//")[1].split(":")[0].replace(".", "-"),
+            "model": "m",
+            "base_url": url,
+        },
+    )
     assert r.status_code == 200, r.text
 
 
@@ -181,6 +196,7 @@ def test_a_hosted_instance_refuses_unknown_hostnames(monkeypatch):
     """DNS rebinding: a hostile domain pointing at your server sends its own Host."""
     import nayan.server as srv
     from fastapi.testclient import TestClient
+
     monkeypatch.setenv("NAYAN_ALLOWED_HOSTS", "nayan-demo.fly.dev")
     c = TestClient(srv.app, base_url="http://nayan-demo.fly.dev")
     assert c.get("/").status_code == 200
@@ -190,20 +206,26 @@ def test_a_hosted_instance_refuses_unknown_hostnames(monkeypatch):
 def test_read_only_allows_browsing_and_refuses_changes(monkeypatch):
     import nayan.server as srv
     from fastapi.testclient import TestClient
+
     monkeypatch.setattr(srv, "READ_ONLY", True)
     c = TestClient(srv.app, base_url="http://localhost")
     c.headers.update({"X-Nayan-Token": srv.app.state.token})
 
     assert c.get("/api/models").status_code == 200
     assert c.delete("/api/runs/whatever").status_code == 403
-    assert c.post("/api/registry/models",
-                  json={"alias": "x", "model": "m", "base_url": "http://127.0.0.1:1/v1"}
-                  ).status_code == 403
+    assert (
+        c.post(
+            "/api/registry/models",
+            json={"alias": "x", "model": "m", "base_url": "http://127.0.0.1:1/v1"},
+        ).status_code
+        == 403
+    )
 
 
 def test_read_only_prefix_matching_does_not_leak():
     """/api/runs/x must not be treated as /api/run."""
     import nayan.server as srv
+
     assert srv._read_only_ok("/api/run") is True
     assert srv._read_only_ok("/api/runs/abc") is False
     assert srv._read_only_ok("/api/weights/map") is True

@@ -28,8 +28,12 @@ REGISTRY_PATH = CONFIG_DIR / "gateway.json"
 
 #: addresses that answer with something other than a model
 BLOCKED_HOSTS = {
-    "metadata", "metadata.google.internal", "instance-data",
-    "169.254.169.254", "0.0.0.0", "255.255.255.255",
+    "metadata",
+    "metadata.google.internal",
+    "instance-data",
+    "169.254.169.254",
+    "0.0.0.0",
+    "255.255.255.255",
 }
 
 #: schemes the gateway will speak
@@ -65,7 +69,7 @@ def validate_base_url(url: str, *, allow_private: bool = True) -> str:
     def check_ip(ip: ipaddress._BaseAddress) -> None:
         if str(ip) in BLOCKED_HOSTS:
             raise ValueError(f"{ip} is a cloud metadata address")
-        if ip.is_loopback:                       # ::1 and 127.0.0.0/8: the point
+        if ip.is_loopback:  # ::1 and 127.0.0.0/8: the point
             return
         if ip.is_link_local or ip.is_multicast or ip.is_reserved:
             raise ValueError(f"{ip} is not a reachable model endpoint")
@@ -80,10 +84,11 @@ def validate_base_url(url: str, *, allow_private: bool = True) -> str:
             raise
     # a hostname: resolve it now and check what it points at
     try:
-        infos = socket.getaddrinfo(host, parts.port or (443 if parts.scheme == "https" else 80),
-                                   proto=socket.IPPROTO_TCP)
+        infos = socket.getaddrinfo(
+            host, parts.port or (443 if parts.scheme == "https" else 80), proto=socket.IPPROTO_TCP
+        )
     except socket.gaierror:
-        return url            # unresolvable is fine here; the probe will report it
+        return url  # unresolvable is fine here; the probe will report it
     for info in infos:
         check_ip(ipaddress.ip_address(info[4][0]))
     return url
@@ -93,12 +98,12 @@ def validate_base_url(url: str, *, allow_private: bool = True) -> str:
 class ModelEntry:
     """One callable endpoint."""
 
-    alias: str                       # what routing rules refer to: "qwen"
-    model: str                       # what the upstream calls it: "qwen3:4b"
-    base_url: str                    # http://localhost:11434/v1
-    provider: str = "openai"         # ollama | vllm | openai | transformers
-    api_key_env: str = ""            # env var holding the key, never the key
-    context: int = 0                 # tokens, 0 = unknown
+    alias: str  # what routing rules refer to: "qwen"
+    model: str  # what the upstream calls it: "qwen3:4b"
+    base_url: str  # http://localhost:11434/v1
+    provider: str = "openai"  # ollama | vllm | openai | transformers
+    api_key_env: str = ""  # env var holding the key, never the key
+    context: int = 0  # tokens, 0 = unknown
     notes: str = ""
 
     def __post_init__(self) -> None:
@@ -130,7 +135,7 @@ class ModelEntry:
 @dataclass
 class Registry:
     models: list[ModelEntry] = field(default_factory=list)
-    gateway_key: str = ""            # what agents send as their API key
+    gateway_key: str = ""  # what agents send as their API key
 
     # -- persistence --------------------------------------------------------
     @classmethod
@@ -201,8 +206,16 @@ class Registry:
                 "key_configured": bool(m.api_key_env and os.environ.get(m.api_key_env)),
             }
         except urllib.error.HTTPError as exc:
-            return {"alias": alias, "ok": False, "error": f"HTTP {exc.code}",
-                    "hint": "check the key and the base_url"}
-        except Exception as exc:                      # noqa: BLE001 - report, never raise
-            return {"alias": alias, "ok": False, "error": f"{type(exc).__name__}: {exc}",
-                    "hint": "is the server running, and is base_url right?"}
+            return {
+                "alias": alias,
+                "ok": False,
+                "error": f"HTTP {exc.code}",
+                "hint": "check the key and the base_url",
+            }
+        except Exception as exc:  # noqa: BLE001 - report, never raise
+            return {
+                "alias": alias,
+                "ok": False,
+                "error": f"{type(exc).__name__}: {exc}",
+                "hint": "is the server running, and is base_url right?",
+            }

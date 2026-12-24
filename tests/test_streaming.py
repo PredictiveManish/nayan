@@ -26,8 +26,11 @@ STUB = FastAPI()
 
 
 def _chunk(delta, finish=None):
-    return ("data: " + json.dumps({"choices": [{"index": 0, "delta": delta,
-                                                "finish_reason": finish}]}) + "\n\n").encode()
+    return (
+        "data: "
+        + json.dumps({"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]})
+        + "\n\n"
+    ).encode()
 
 
 @STUB.get("/v1/models")
@@ -44,42 +47,82 @@ async def _chat(request: Request):
         return JSONResponse({"error": {"message": "upstream exploded"}}, status_code=500)
 
     if user == "toolstream" and body.get("stream"):
+
         def gen():
             # two simultaneous tool calls, every field fragmented
-            yield _chunk({"tool_calls": [{"index": 0, "id": "call_a", "type": "function",
-                                          "function": {"name": "sea", "arguments": ""}}]})
-            yield _chunk({"tool_calls": [{"index": 0, "function": {"name": "rch",
-                                                                   "arguments": '{"q":'}}]})
-            yield _chunk({"tool_calls": [{"index": 1, "id": "call_b", "type": "function",
-                                          "function": {"name": "calc", "arguments": ""}}]})
+            yield _chunk(
+                {
+                    "tool_calls": [
+                        {
+                            "index": 0,
+                            "id": "call_a",
+                            "type": "function",
+                            "function": {"name": "sea", "arguments": ""},
+                        }
+                    ]
+                }
+            )
+            yield _chunk(
+                {"tool_calls": [{"index": 0, "function": {"name": "rch", "arguments": '{"q":'}}]}
+            )
+            yield _chunk(
+                {
+                    "tool_calls": [
+                        {
+                            "index": 1,
+                            "id": "call_b",
+                            "type": "function",
+                            "function": {"name": "calc", "arguments": ""},
+                        }
+                    ]
+                }
+            )
             yield _chunk({"tool_calls": [{"index": 0, "function": {"arguments": '"docs"}'}}]})
             yield _chunk({"tool_calls": [{"index": 1, "function": {"arguments": '{"x":1}'}}]})
             yield _chunk({}, finish="tool_calls")
             yield b"data: [DONE]\n\n"
+
         return StreamingResponse(gen(), media_type="text/event-stream")
 
     if user == "die" and body.get("stream"):
+
         def gen():
             yield _chunk({"content": "partial "})
             raise RuntimeError("upstream dropped the connection")
+
         return StreamingResponse(gen(), media_type="text/event-stream")
 
     if body.get("stream"):
+
         def gen():
             for piece in ["hel", "lo"]:
                 yield _chunk({"content": piece})
             yield _chunk({}, finish="stop")
             yield b"data: [DONE]\n\n"
+
         return StreamingResponse(gen(), media_type="text/event-stream")
 
-    return {"id": "x", "object": "chat.completion", "model": body.get("model"),
-            "choices": [{"index": 0, "message": {"role": "assistant", "content": "hello"},
-                         "finish_reason": "stop"}],
-            "usage": {"total_tokens": 3}}
+    return {
+        "id": "x",
+        "object": "chat.completion",
+        "model": body.get("model"),
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": "hello"},
+                "finish_reason": "stop",
+            }
+        ],
+        "usage": {"total_tokens": 3},
+    }
 
 
 def _port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    p = s.getsockname()[1]
+    s.close()
+    return p
 
 
 def _dead_port():
@@ -95,7 +138,8 @@ def upstream():
     threading.Thread(target=srv.run, daemon=True).start()
     for _ in range(100):
         try:
-            httpx.get(f"http://127.0.0.1:{port}/v1/models", timeout=0.5); break
+            httpx.get(f"http://127.0.0.1:{port}/v1/models", timeout=0.5)
+            break
         except Exception:
             time.sleep(0.05)
     yield f"http://127.0.0.1:{port}/v1"
@@ -104,6 +148,7 @@ def upstream():
 
 def _client(tmp_path, upstream, primary=None, fallback=None):
     from nayan.gateway import install
+
     reg = Registry(gateway_key="k")
     reg.add(ModelEntry(alias="primary", model="m1", base_url=primary or upstream))
     reg.add(ModelEntry(alias="backup", model="m2", base_url=fallback or upstream))
@@ -118,10 +163,12 @@ AUTH = {"Authorization": "Bearer k"}
 
 
 def _stream(client, text, run_id):
-    with client.stream("POST", "/v1/chat/completions",
-                       headers={**AUTH, "X-Nayan-Run": run_id},
-                       json={"messages": [{"role": "user", "content": text}],
-                             "stream": True}) as r:
+    with client.stream(
+        "POST",
+        "/v1/chat/completions",
+        headers={**AUTH, "X-Nayan-Run": run_id},
+        json={"messages": [{"role": "user", "content": text}], "stream": True},
+    ) as r:
         return b"".join(r.iter_bytes()).decode()
 
 
@@ -205,8 +252,11 @@ def test_both_models_failing_reports_the_failure(tmp_path, upstream):
 
 def test_non_streaming_fallback_reports_the_serving_model(tmp_path, upstream):
     client, store = _client(tmp_path, upstream, primary=f"http://127.0.0.1:{_dead_port()}/v1")
-    r = client.post("/v1/chat/completions", headers={**AUTH, "X-Nayan-Run": "r-nsfb"},
-                    json={"messages": [{"role": "user", "content": "hi"}]})
+    r = client.post(
+        "/v1/chat/completions",
+        headers={**AUTH, "X-Nayan-Run": "r-nsfb"},
+        json={"messages": [{"role": "user", "content": "hi"}]},
+    )
     assert r.status_code == 200
     assert r.headers["x-nayan-model"] == "backup"
     assert r.headers["x-nayan-fallback"] == "primary"

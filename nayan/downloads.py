@@ -154,7 +154,11 @@ def _run_hf(job: Job, repo_id: str, quant: str, prefer_gguf: bool, revision: str
             job.log.append(f"picked {pick.rfilename} ({job.bytes_total / 1e9:.2f} GB)")
             download_fn: Any = hf_hub_download
             byte_tqdm = _make_tqdm(job, mode="bytes")
-            kw: dict[str, Any] = {"repo_id": repo_id, "filename": pick.rfilename, "revision": revision}
+            kw: dict[str, Any] = {
+                "repo_id": repo_id,
+                "filename": pick.rfilename,
+                "revision": revision,
+            }
             if byte_tqdm is not None:
                 kw["tqdm_class"] = byte_tqdm
             path = download_fn(**kw)

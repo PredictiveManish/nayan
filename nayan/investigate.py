@@ -36,24 +36,29 @@ def prompt_from(messages: list[dict[str, Any]]) -> str:
     for m in messages:
         role = (m.get("role") or "user").strip()
         content = m.get("content")
-        if isinstance(content, list):                 # multimodal-style blocks
-            content = " ".join(str(c.get("text", "")) for c in content
-                               if isinstance(c, dict))
+        if isinstance(content, list):  # multimodal-style blocks
+            content = " ".join(str(c.get("text", "")) for c in content if isinstance(c, dict))
         parts.append(f"{role}: {content or ''}".strip())
     return "\n".join(parts).strip()
 
 
 def _emit(store: RunStore, run_id: str, kind: str, **fields: Any) -> None:
     try:
-        store.record_event(Event(id=new_event_id(), run_id=run_id, at=time.time(),
-                                 type=kind, **fields))
-    except Exception:                                  # noqa: BLE001
+        store.record_event(
+            Event(id=new_event_id(), run_id=run_id, at=time.time(), type=kind, **fields)
+        )
+    except Exception:  # noqa: BLE001
         pass
 
 
-def investigate_call(store: RunStore, run_id: str, call_id: str,
-                     model_id: str, max_new_tokens: int = 32,
-                     save_trace=None) -> dict[str, Any]:
+def investigate_call(
+    store: RunStore,
+    run_id: str,
+    call_id: str,
+    model_id: str,
+    max_new_tokens: int = 32,
+    save_trace=None,
+) -> dict[str, Any]:
     """Run the captured prompt through a model nayan can open, and record it.
 
     This is **always a reproduction**. `backend.run()` performs a new inference;
@@ -78,8 +83,9 @@ def investigate_call(store: RunStore, run_id: str, call_id: str,
     request = call.request or {}
     messages = request.get("messages") or []
     if not messages:
-        raise ValueError("this call stored no prompt body to investigate "
-                         "(capture_bodies may be off)")
+        raise ValueError(
+            "this call stored no prompt body to investigate (capture_bodies may be off)"
+        )
 
     prompt = prompt_from(messages)
     params = request.get("params") or {}
@@ -92,23 +98,28 @@ def investigate_call(store: RunStore, run_id: str, call_id: str,
 
     try:
         backend = open_backend(model_id)
-        trace = backend.run(model_id, prompt, RunParams(
-            temperature=float(params.get("temperature") or 0),
-            top_p=float(params.get("top_p") or 1.0),
-            max_new_tokens=max_new_tokens,
-        ))
+        trace = backend.run(
+            model_id,
+            prompt,
+            RunParams(
+                temperature=float(params.get("temperature") or 0),
+                top_p=float(params.get("top_p") or 1.0),
+                max_new_tokens=max_new_tokens,
+            ),
+        )
     except BackendError as exc:
         raise RuntimeError(str(exc)) from exc
 
     differences: dict[str, Any] = {
         "model": {"original": upstream_model, "reproduced": model_id},
-        "note": "a new inference over the same prompt, not the internals of the "
-                "original execution",
+        "note": "a new inference over the same prompt, not the internals of the original execution",
     }
     for field in REPRO_FIELDS:
         if field in params and field != "model":
-            differences.setdefault(field, {"original": params.get(field),
-                                           "reproduced": getattr(trace.params, field, None)})
+            differences.setdefault(
+                field,
+                {"original": params.get(field), "reproduced": getattr(trace.params, field, None)},
+            )
 
     # persist before reporting an id, so "open the trace" can never 404
     stored, storage_error = False, None
@@ -116,7 +127,7 @@ def investigate_call(store: RunStore, run_id: str, call_id: str,
         try:
             save_trace(trace.to_dict())
             stored = True
-        except Exception as exc:                      # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             storage_error = f"{type(exc).__name__}: {exc}"
 
     record = {
@@ -130,15 +141,24 @@ def investigate_call(store: RunStore, run_id: str, call_id: str,
         "storage_error": storage_error,
         "at": time.time(),
     }
-    _emit(store, run_id, "investigation", call_id=call_id, model=model_id,
-          data={"kind": kind, "trace_id": record["trace_id"],
-                "trace_stored": stored, "differences": differences})
+    _emit(
+        store,
+        run_id,
+        "investigation",
+        call_id=call_id,
+        model=model_id,
+        data={
+            "kind": kind,
+            "trace_id": record["trace_id"],
+            "trace_stored": stored,
+            "differences": differences,
+        },
+    )
 
     return {"record": record, "trace": trace.to_dict()}
 
 
-def replay_call(store: RunStore, run_id: str, call_id: str,
-                registry) -> dict[str, Any]:
+def replay_call(store: RunStore, run_id: str, call_id: str, registry) -> dict[str, Any]:
     """Send the captured request again and compare the two answers."""
     import httpx
 
@@ -152,16 +172,16 @@ def replay_call(store: RunStore, run_id: str, call_id: str,
     alias = call.decision.get("model")
     entry = registry.get(alias) if alias else None
     if entry is None:
-        raise ValueError(f"the model {alias!r} is no longer registered, so this "
-                         "call cannot be replayed")
+        raise ValueError(
+            f"the model {alias!r} is no longer registered, so this call cannot be replayed"
+        )
 
     request = call.request or {}
     if request.get("captured") is False or not request.get("messages"):
         raise ValueError("this call stored no prompt body to replay")
 
     body = {"model": entry.model, "messages": request["messages"]}
-    body.update({k: v for k, v in (request.get("params") or {}).items()
-                 if k not in ("stream",)})
+    body.update({k: v for k, v in (request.get("params") or {}).items() if k not in ("stream",)})
 
     started = time.perf_counter()
     with httpx.Client(timeout=120.0) as client:
@@ -194,10 +214,16 @@ def replay_call(store: RunStore, run_id: str, call_id: str,
         "replayed": replayed,
         "model": entry.model,
         "note": "identical text is expected only when sampling is deterministic "
-                "and the upstream did not change; it is not guaranteed",
+        "and the upstream did not change; it is not guaranteed",
     }
-    _emit(store, run_id, "replay", call_id=call_id, model=alias,
-          data={"identical": comparison["identical"]})
+    _emit(
+        store,
+        run_id,
+        "replay",
+        call_id=call_id,
+        model=alias,
+        data={"identical": comparison["identical"]},
+    )
     return comparison
 
 
@@ -213,11 +239,13 @@ class RegressionStore:
     def __init__(self, path=None) -> None:
         import os
         from pathlib import Path
+
         home = Path(os.environ.get("NAYAN_HOME", "~/.nayan")).expanduser()
         self.path = Path(path) if path else home / "regressions.json"
 
     def _read(self) -> list[dict[str, Any]]:
         import json
+
         if not self.path.is_file():
             return []
         try:
@@ -227,15 +255,23 @@ class RegressionStore:
 
     def _write(self, items: list[dict[str, Any]]) -> None:
         import json
+
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(items, indent=1), encoding="utf-8")
 
-    def add(self, name: str, request: dict[str, Any], expected: dict[str, Any],
-            model_alias: str, upstream_model: str = "",
-            source: dict[str, Any] | None = None,
-            comparison: dict[str, Any] | None = None) -> dict[str, Any]:
+    def add(
+        self,
+        name: str,
+        request: dict[str, Any],
+        expected: dict[str, Any],
+        model_alias: str,
+        upstream_model: str = "",
+        source: dict[str, Any] | None = None,
+        comparison: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Store a case. `source` is provenance only -- nothing reads it back."""
         import uuid
+
         items = self._read()
         case = {
             "id": "case_" + uuid.uuid4().hex[:10],
@@ -244,15 +280,20 @@ class RegressionStore:
             "model_alias": model_alias,
             "upstream_model": upstream_model,
             # everything that can change the answer has to travel with the case
-            "request": {"messages": request.get("messages") or [],
-                        "params": {k: v for k, v in (request.get("params") or {}).items()
-                                   if k not in ("stream",)},
-                        "tools": request.get("tools")},
-            "expected": {"text": expected.get("text") or "",
-                         "tool_calls": expected.get("tool_calls") or [],
-                         "finish_reason": expected.get("finish_reason")},
+            "request": {
+                "messages": request.get("messages") or [],
+                "params": {
+                    k: v for k, v in (request.get("params") or {}).items() if k not in ("stream",)
+                },
+                "tools": request.get("tools"),
+            },
+            "expected": {
+                "text": expected.get("text") or "",
+                "tool_calls": expected.get("tool_calls") or [],
+                "finish_reason": expected.get("finish_reason"),
+            },
             "comparison": comparison or {"text": "exact", "tool_calls": "exact"},
-            "source": source or {},          # run_id/call_id, for provenance only
+            "source": source or {},  # run_id/call_id, for provenance only
         }
         items.append(case)
         self._write(items)
@@ -281,6 +322,7 @@ def _tool_signature(calls: list[dict[str, Any]]) -> list[tuple[str, str]]:
         args = fn.get("arguments")
         if not isinstance(args, str):
             import json as _json
+
             args = _json.dumps(args, sort_keys=True)
         out.append((str(fn.get("name") or ""), args))
     return out
@@ -321,9 +363,11 @@ def run_case(case: dict[str, Any], registry, timeout: float = 120.0) -> dict[str
     data = r.json()
     choice = (data.get("choices") or [{}])[0]
     msg = choice.get("message") or {}
-    actual = {"text": msg.get("content") or "",
-              "tool_calls": msg.get("tool_calls") or [],
-              "finish_reason": choice.get("finish_reason")}
+    actual = {
+        "text": msg.get("content") or "",
+        "tool_calls": msg.get("tool_calls") or [],
+        "finish_reason": choice.get("finish_reason"),
+    }
 
     expected = case.get("expected") or {}
     mode = (case.get("comparison") or {}).get("text", "exact")
@@ -344,7 +388,8 @@ def run_case(case: dict[str, Any], registry, timeout: float = 120.0) -> dict[str
     if actual["finish_reason"] != expected.get("finish_reason"):
         differences.append(
             f"finish_reason differs ({expected.get('finish_reason')!r} -> "
-            f"{actual['finish_reason']!r})")
+            f"{actual['finish_reason']!r})"
+        )
 
     return {
         "case_id": case.get("id"),
@@ -356,5 +401,5 @@ def run_case(case: dict[str, Any], registry, timeout: float = 120.0) -> dict[str
         "model": entry.model,
         "latency_ms": latency,
         "note": "identical text is not guaranteed by a model or a provider; a "
-                "pass means this run matched the stored answer",
+        "pass means this run matched the stored answer",
     }
