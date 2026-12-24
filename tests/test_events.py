@@ -81,7 +81,7 @@ AUTH = {"Authorization": "Bearer k"}
 # -- the event model --------------------------------------------------------
 def test_unknown_event_types_and_sources_are_rejected():
     with pytest.raises(ValueError):
-        Event(id="e", run_id="r", at=0, type="tool_executed")
+        Event(id="e", run_id="r", at=0, type="tool_finished")
     with pytest.raises(ValueError):
         Event(id="e", run_id="r", at=0, type="tool_result", source="guessed")
 
@@ -345,5 +345,198 @@ def test_an_unknown_event_type_is_rejected_by_the_api(tmp_path, monkeypatch):
     monkeypatch.setattr(srv, "STORE", store)
     client = TestClient(srv.app, base_url="http://localhost")
     client.headers.update({"X-Nayan-Token": srv.app.state.token})
-    r = client.post("/api/runs/r-bad/events", json={"type": "tool_executed"})
+    r = client.post("/api/runs/r-bad/events", json={"type": "tool_finished"})
     assert r.status_code == 400
+
+
+# -- tool confirmation states ----------------------------------------------
+def _run_with_tool(tmp_path, call_id="c1"):
+    store = RunStore(root=tmp_path)
+    store.record("r-t", Call(id=call_id, at=1.0, requested_model=None, task=None,
+                             decision={}, request={},
+                             response={"tool_calls": [
+                                 {"id": "t1", "type": "function",
+                                  "function": {"name": "search", "arguments": "{}"}}]}))
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=1.0, type="tool_requested",
+                             call_id=call_id, tool="search",
+                             data={"calls": [{"function": {"name": "search"}}]}))
+    return store
+
+
+def test_a_requested_tool_is_unconfirmed_until_reported(tmp_path):
+    store = _run_with_tool(tmp_path)
+    s = store.get("r-t").summary()
+    assert s["tools_requested"] == 1
+    assert s["tools_confirmed"] == 0
+    assert s["tools_unconfirmed"] == 1, "a tool nobody reported must not count as done"
+
+
+def test_a_reported_result_confirms_the_tool(tmp_path):
+    store = _run_with_tool(tmp_path)
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=2.0, type="tool_result",
+                             source="reported", call_id="c1", tool="search",
+                             data={"result": "ok"}))
+    s = store.get("r-t").summary()
+    assert s["tools_confirmed"] == 1 and s["tools_unconfirmed"] == 0
+
+
+def test_a_reported_failure_is_neither_confirmed_nor_unknown(tmp_path):
+    store = _run_with_tool(tmp_path)
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=2.0, type="tool_failed",
+                             source="reported", call_id="c1", tool="search",
+                             error="timeout"))
+    s = store.get("r-t").summary()
+    assert s["tools_failed"] == 1
+    assert s["tools_confirmed"] == 0 and s["tools_unconfirmed"] == 0
+
+
+def test_a_run_is_not_finished_until_it_says_so(tmp_path):
+    store = _run_with_tool(tmp_path)
+    assert store.get("r-t").finished is False
+    assert store.get("r-t").summary()["finished"] is False
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=3.0, type="run_completed",
+                             source="reported"))
+    assert store.get("r-t").summary()["finished"] is True
+
+
+def test_two_tool_calls_one_confirmed(tmp_path):
+    store = RunStore(root=tmp_path)
+    store.record("r-two", Call(id="c1", at=1.0, requested_model=None, task=None, decision={},
+                               request={}, response={}))
+    store.record_event(Event(id=new_event_id(), run_id="r-two", at=1.0, type="tool_requested",
+                             call_id="c1", data={"calls": [
+                                 {"function": {"name": "search"}},
+                                 {"function": {"name": "calc"}}]}))
+    store.record_event(Event(id=new_event_id(), run_id="r-two", at=2.0, type="tool_result",
+                             source="reported", call_id="c1", tool="search",
+                             data={"result": "ok"}))
+    s = store.get("r-two").summary()
+    assert (s["tools_requested"], s["tools_confirmed"], s["tools_unconfirmed"]) == (2, 1, 1)
+
+
+# -- retention and capture are configurable --------------------------------
+def test_retention_and_capture_can_be_set_from_the_environment(monkeypatch):
+    import importlib
+    import nayan.server as srv
+    monkeypatch.setenv("NAYAN_CAPTURE_BODIES", "0")
+    monkeypatch.setenv("NAYAN_RETENTION_DAYS", "1")
+    store = srv._store_from_env()
+    assert store.capture_bodies is False
+    assert store.retention_days == 1
+
+
+# -- requested / executed / observed ---------------------------------------
+def test_the_next_request_shows_the_result_was_observed_not_executed(wired):
+    client, store, _ = wired
+    tools = [{"type": "function", "function": {"name": "search", "parameters": {}}}]
+    client.post("/v1/chat/completions", headers={**AUTH, "X-Nayan-Run": "r-obs"},
+                json={"messages": [{"role": "user", "content": "find"}], "tools": tools})
+    call = store.get("r-obs").calls[0]
+    tool_call = call.response["tool_calls"][0]
+
+    client.post("/v1/chat/completions", headers={**AUTH, "X-Nayan-Run": "r-obs"},
+                json={"messages": [
+                    {"role": "user", "content": "find"},
+                    {"role": "assistant", "content": None, "tool_calls": [tool_call]},
+                    {"role": "tool", "tool_call_id": tool_call["id"], "content": "docs found"},
+                ]})
+
+    events = store.get("r-obs").events
+    observed = [e for e in events if e.type == "tool_observed"]
+    assert observed and observed[0].data["tool_call_id"] == tool_call["id"]
+    assert observed[0].source == "observed"
+    assert "not observed running" in observed[0].data["note"]
+
+    s = store.get("r-obs").summary()
+    assert s["tools_observed"] == 1
+    assert s["tools_confirmed"] == 0, "being told a result is not the same as the tool running"
+    assert s["tools_unconfirmed"] == 0, "observed is not unconfirmed either"
+
+
+def test_observed_and_executed_are_separate_facts(tmp_path):
+    store = _run_with_tool(tmp_path)          # requested only
+    assert store.get("r-t").tool_states()[0]["state"] == "unconfirmed"
+
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=2.0, type="tool_observed",
+                             call_id="c1", tool="search",
+                             data={"tool_call_id": "t1", "chars": 4}))
+    st = store.get("r-t").tool_states()[0]
+    assert st["state"] == "observed" and st["executed"] is False
+
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=3.0, type="tool_executed",
+                             source="reported", call_id="c1", tool="search",
+                             data={"tool_call_id": "t1", "status": "ok"}))
+    st = store.get("r-t").tool_states()[0]
+    assert st["state"] == "executed" and st["executed"] is True and st["observed"] is True
+    s = store.get("r-t").summary()
+    assert (s["tools_requested"], s["tools_confirmed"], s["tools_observed"]) == (1, 1, 1)
+
+
+def test_the_old_tool_result_type_still_counts_as_executed(tmp_path):
+    store = _run_with_tool(tmp_path)
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=2.0, type="tool_result",
+                             source="reported", call_id="c1", tool="search", data={}))
+    assert store.get("r-t").tool_states()[0]["state"] == "executed"
+
+
+def test_the_run_list_reports_the_same_summary_as_the_run_itself(tmp_path):
+    """list() once built the Run without its events, so every tool count read 0."""
+    store = _run_with_tool(tmp_path)
+    store.record_event(Event(id=new_event_id(), run_id="r-t", at=2.0, type="tool_observed",
+                             call_id="c1", tool="search", data={"tool_call_id": "t1"}))
+    listed = store.list()[0]
+    full = store.get("r-t").summary()
+    for key in ("events", "tools_requested", "tools_confirmed", "tools_observed",
+                "tools_unconfirmed"):
+        assert listed[key] == full[key], key
+    assert listed["tools_observed"] == 1 and listed["tools_requested"] == 1
+
+
+# -- fallback window --------------------------------------------------------
+def _fb_call(i, at, served, chosen="qwen"):
+    return Call(id=f"c{i}", at=at, requested_model="auto", task=None,
+                decision={"model": chosen, "reason": "default"},
+                request={}, response={}, fallback_used=served, served_by=served)
+
+
+def test_a_run_with_no_fallback_has_no_window(tmp_path):
+    store = RunStore(root=tmp_path)
+    store.record("r-ok", Call(id="c1", at=1.0, requested_model=None, task=None,
+                              decision={"model": "qwen"}, request={}, response={},
+                              served_by="qwen"))
+    assert store.get("r-ok").fallback_window() is None
+    assert store.get("r-ok").summary()["fallback_calls"] == 0
+
+
+def test_the_fallback_window_measures_time_on_the_wrong_model(tmp_path):
+    store = RunStore(root=tmp_path)
+    store.record("r-fb", _fb_call(1, 100.0, "backup"))
+    store.record("r-fb", _fb_call(2, 130.0, "backup"))
+    store.record("r-fb", _fb_call(3, 160.0, "backup"))
+    w = store.get("r-fb").fallback_window()
+    assert w["calls"] == 3 and w["of"] == 3
+    assert w["seconds"] == 60.0
+    assert w["still_on_fallback"] is True
+    assert w["models"] == ["backup"] and w["intended"] == ["qwen"]
+
+
+def test_the_window_stops_when_the_run_recovers(tmp_path):
+    store = RunStore(root=tmp_path)
+    store.record("r-rec", _fb_call(1, 100.0, "backup"))
+    store.record("r-rec", _fb_call(2, 140.0, "backup"))
+    store.record("r-rec", Call(id="c3", at=200.0, requested_model=None, task=None,
+                               decision={"model": "qwen"}, request={}, response={},
+                               served_by="qwen"))
+    w = store.get("r-rec").fallback_window()
+    assert w["calls"] == 2 and w["of"] == 3
+    assert w["seconds"] == 40.0, "the window ends when the run stops using the fallback"
+    assert w["still_on_fallback"] is False
+
+
+def test_the_summary_carries_the_fallback_facts(tmp_path):
+    store = RunStore(root=tmp_path)
+    store.record("r-s", _fb_call(1, 100.0, "backup"))
+    s = store.list()[0]
+    assert s["fallback_calls"] == 1
+    assert s["fallback_seconds"] == 0.0 or s["fallback_seconds"] >= 0
+    assert s["fallback_models"] == ["backup"] and s["fallback_intended"] == ["qwen"]

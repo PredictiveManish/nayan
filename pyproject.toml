@@ -4,21 +4,28 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nayan"
-version = "1.2.0"
+version = "1.2.2"
 description = "See every number inside a language model: tokens, attention, logit lens, KV cache and the exact decision behind each word."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "nayan contributors" }]
+authors = [{ name = "Manish Tiwari", email = "manisht0914@gmail.com" }]
 keywords = ["llm", "interpretability", "mechanistic-interpretability", "ollama", "gguf", "kv-cache", "attention", "logit-lens"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Environment :: Console",
+  "Environment :: Web Environment",
   "Intended Audience :: Developers",
   "Intended Audience :: Science/Research",
+  "Operating System :: OS Independent",
   "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Software Development :: Debuggers",
 ]
 dependencies = [
   "fastapi>=0.110",
@@ -40,8 +47,11 @@ dev = ["pytest>=8.0", "ruff>=0.4", "gguf>=0.10", "numpy>=1.24"]
 nayan = "nayan.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/predictivemanish/nayan"
-Issues = "https://github.com/predictivemanish/nayan/issues"
+Homepage = "https://github.com/PredictiveManish/nayan"
+Source = "https://github.com/PredictiveManish/nayan"
+Documentation = "https://github.com/PredictiveManish/nayan/blob/main/docs/INSTALL.md"
+Changelog = "https://github.com/PredictiveManish/nayan/releases"
+Issues = "https://github.com/PredictiveManish/nayan/issues"
 
 [tool.setuptools]
 include-package-data = true

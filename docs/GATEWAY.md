@@ -87,11 +87,62 @@ together even when it spans several models.
 
 ## Privacy
 
-- API keys are never written to disk. Headers are redacted before storage.
-- `capture_bodies` off keeps only message counts, character counts and digests.
-- Runs expire (`retention_days`, default 7) and any run can be deleted.
+**Prompts are stored on disk.** If you point an agent at the gateway, every
+request body it sends is written to `$NAYAN_HOME/runs` (default `~/.nayan/runs`)
+so the timeline and replay have something to show. That includes whatever your
+users typed. This is the one thing to decide before you run it anywhere real.
+
+What limits the exposure:
+
+- **`NAYAN_CAPTURE_BODIES=0`** stores only message counts, character counts and
+  digests. No prompt text, no response text. Replay and investigation need the
+  body, so they stop working; the timeline still shows routing, latency and
+  tool requests.
+- **`NAYAN_RETENTION_DAYS=7`** (the default) deletes older run files. Set it to
+  `0` to keep them forever, or lower it to 1 if you are handling anything
+  sensitive.
+- **API keys are never written to disk.** The registry stores the name of the
+  environment variable, and `Authorization`-style headers are redacted before a
+  call is saved.
+- **`DELETE /api/runs/<id>`** removes a run immediately.
 - The gateway is off unless you pass `--gateway`, and it needs the key even on
   localhost.
+
+## Requested, executed, observed
+
+A tool call is three facts, and they are not interchangeable.
+
+| state | where it comes from | what it proves |
+|---|---|---|
+| **requested** | the model's response (`tool_calls`) | the model asked. Nothing more. |
+| **executed** | `tool_executed` (or the older `tool_result`), reported by the executor | the tool ran, and here is its result digest |
+| **observed** | a `role: tool` message in the *next* request | the model was told something. Not that it is true. |
+
+The gateway sits on the model HTTP path, so it sees **requested** and
+**observed** on its own, and **executed** only when an integration reports it.
+
+`tool_observed` is emitted automatically: when the next request contains a
+`role: tool` message whose `tool_call_id` matches a pending request, nayan
+records the digest, the length and a short preview. It is deliberately *not*
+called executed, because the harness wrote that message and may have truncated,
+summarised or rewritten the tool's output on the way.
+
+To mark a tool executed, have the executor report it:
+
+```bash
+curl -X POST localhost:8765/api/runs/<run>/events \
+  -H "X-Nayan-Token: $TOK" -H 'Content-Type: application/json' \
+  -d '{"type":"tool_executed","call_id":"<model call id>","tool":"search",
+       "data":{"tool_call_id":"call_abc","status":"ok","result_digest":"..."}}'
+```
+
+Capture the raw result at execution time if you can. A later request may carry
+a compacted version, and a replay built from it would show a result the model
+never saw in that form.
+
+A tool with no executed report and no observed message stays `unconfirmed` and
+is counted that way, because a call that never ran must not look like work that
+was done.
 
 ## What this does not do
 
@@ -211,6 +262,22 @@ Both cases record which model actually served the response (`served_by`), keep
 the original routing decision untouched, and emit a `fallback_used` event. The
 `X-Nayan-Model` response header names the serving model, and `X-Nayan-Fallback`
 names the one that failed.
+
+## Fallback is loud
+
+A silent fallback is the dangerous kind: the run looks fine and the answer came
+from a model the rules did not choose. The run summary records:
+
+- `fallback_calls` and `fallback_seconds` (first fallback call to the end of the
+  run, or to the last fallback call if the run recovered)
+- `on_fallback`, true when the run was still on the fallback model when it ended
+- `fallback_models` and `fallback_intended`, the model that answered and the one
+  the rule asked for
+
+The console shows a banner at the top of the run:
+
+> Fallback used. 2 of 2 calls were answered by `backup` instead of `primary`.
+> The agent was still on it when the run ended. Time on the wrong model: 3s.
 
 ## Run lifecycle
 

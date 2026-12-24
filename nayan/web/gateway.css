@@ -88,3 +88,13 @@ table.gw-t td.mono { font-family: var(--mono); }
 .case-out { padding: 0 12px 10px !important; border-bottom: 1px solid var(--line); }
 .case-out pre { margin-top: 8px; }
 .case-out .verdict { margin-top: 8px; }
+
+/* a silent fallback is the dangerous kind: make it loud */
+.fb-banner {
+  display: flex; flex-direction: column; gap: 4px;
+  border: 1px solid var(--amber); border-left-width: 4px; border-radius: 8px;
+  background: color-mix(in srgb, var(--amber) 10%, var(--panel));
+  padding: 10px 13px; margin: 0 0 14px; font-size: 12.5px; line-height: 1.55;
+}
+.fb-banner b { color: var(--amber); }
+.fb-banner code { font-family: var(--mono); color: var(--text); }

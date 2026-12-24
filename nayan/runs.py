@@ -47,8 +47,9 @@ def _digest(text: str) -> str:
 #: the vocabulary of an execution. Anything not in here is not an event.
 EVENT_TYPES = (
     "run_started", "model_request", "routing_decision", "model_response",
-    "tool_requested", "tool_result", "fallback_used", "run_completed",
-    "run_failed", "investigation", "replay",
+    "tool_requested", "tool_result", "tool_executed", "tool_observed",
+    "tool_failed", "tool_unconfirmed",
+    "fallback_used", "run_completed", "run_failed", "investigation", "replay",
 )
 
 #: who reported the event. "observed" means nayan saw it happen; "reported"
@@ -129,8 +130,95 @@ class Run:
         stamps = [c.at for c in self.calls] + [e.at for e in self.events]
         return max(stamps, default=self.created_at)
 
+    def tool_states(self) -> list[dict[str, Any]]:
+        """What became of each tool the model asked for.
+
+        Three facts, and they are not interchangeable:
+
+        * **requested** -- the model asked. Seen in the response; proves nothing more.
+        * **executed** -- the tool ran. Reported by the executor (``tool_executed``,
+          or the older ``tool_result``), with a status and a result digest.
+        * **observed** -- the model was told a result. Seen as a ``role: tool``
+          message in the *next* request. The harness wrote that message, so it may
+          be truncated, summarised or wrong.
+
+        A gateway only sees requested and observed. That is the whole reason
+        ``observed`` is a separate state: the model having been told something is
+        not evidence the tool did it.
+        """
+        out: list[dict[str, Any]] = []
+        for e in self.events:
+            if e.type != "tool_requested":
+                continue
+            calls = (e.data or {}).get("calls") or []
+            if not calls:
+                calls = [{"function": {"name": e.tool or "?"}}]
+            for c in calls:
+                cid = c.get("id")
+                name = ((c.get("function") or {}).get("name") or e.tool or "?")
+
+                def matches(x, _cid=cid, _name=name, _call=e.call_id):
+                    if x.call_id and _call and x.call_id != _call:
+                        return False
+                    if _cid and (x.data or {}).get("tool_call_id") == _cid:
+                        return True
+                    return x.tool == _name
+
+                executed = any(x.type in ("tool_executed", "tool_result") and matches(x)
+                               for x in self.events)
+                failed = any(x.type == "tool_failed" and matches(x) for x in self.events)
+                observed = any(x.type == "tool_observed" and matches(x) for x in self.events)
+                state = ("executed" if executed else "failed" if failed
+                         else "observed" if observed else "unconfirmed")
+                out.append({"call_id": e.call_id, "tool_call_id": cid, "tool": name,
+                            "state": state, "executed": executed,
+                            "observed": observed, "failed": failed})
+        return out
+
+    @staticmethod
+    def _on_fallback(c: Call) -> bool:
+        """True when this call was served by a model routing did not choose."""
+        chosen = (c.decision or {}).get("model")
+        served = c.served_by or c.fallback_used
+        return bool(c.fallback_used) or (served is not None and chosen is not None
+                                         and served != chosen)
+
+    def fallback_window(self) -> dict[str, Any] | None:
+        """How long the agent ran on a model routing did not choose.
+
+        A silent fallback is the dangerous kind: the run looks fine and the
+        answer came from a different model than the rule asked for. The span
+        runs from the first fallback call to the end of the run, or to the last
+        fallback call if the run later recovered.
+        """
+        fb = [c for c in self.calls if self._on_fallback(c)]
+        if not fb:
+            return None
+        first = min(c.at for c in fb)
+        last_fb = max(c.at for c in fb)
+        last_call = max(self.calls, key=lambda c: c.at) if self.calls else None
+        still = bool(last_call and self._on_fallback(last_call))
+        end = self.updated_at if still else last_fb
+        return {
+            "calls": len(fb),
+            "of": len(self.calls),
+            "first_at": first,
+            "last_at": last_fb,
+            "seconds": round(max(0.0, end - first), 1),
+            "still_on_fallback": still,
+            "models": sorted({(c.served_by or c.fallback_used) for c in fb
+                              if (c.served_by or c.fallback_used)}),
+            "intended": sorted({(c.decision or {}).get("model") for c in fb
+                                if (c.decision or {}).get("model")}),
+        }
+
+    @property
+    def finished(self) -> bool:
+        return any(e.type in ("run_completed", "run_failed") for e in self.events)
+
     def summary(self) -> dict[str, Any]:
         errors = sum(1 for c in self.calls if c.error)
+        states = self.tool_states()
         return {
             "id": self.id,
             "created_at": self.created_at,
@@ -141,6 +229,17 @@ class Run:
             "errors": errors,
             "models": sorted({c.decision.get("model", "?") for c in self.calls}),
             "tools": sum(len(c.response.get("tool_calls") or []) for c in self.calls),
+            "tools_requested": len(states),
+            "tools_confirmed": sum(1 for x in states if x["executed"]),
+            "tools_observed": sum(1 for x in states if x["observed"]),
+            "tools_failed": sum(1 for x in states if x["failed"]),
+            "tools_unconfirmed": sum(1 for x in states if x["state"] == "unconfirmed"),
+            "fallback_calls": (self.fallback_window() or {}).get("calls", 0),
+            "fallback_seconds": (self.fallback_window() or {}).get("seconds", 0.0),
+            "on_fallback": bool((self.fallback_window() or {}).get("still_on_fallback")),
+            "fallback_models": (self.fallback_window() or {}).get("models", []),
+            "fallback_intended": (self.fallback_window() or {}).get("intended", []),
+            "finished": self.finished,
             "events": len(self.events),
             "tool_results": sum(1 for e in self.events
                                 if e.type == "tool_result" and e.source == "reported"),
@@ -265,9 +364,17 @@ class RunStore:
             try:
                 raw = json.loads(p.read_text(encoding="utf-8"))
                 calls = [Call(**c) for c in raw.get("calls", [])]
+                # events too: the summary counts tool states from them, and
+                # without this the run list reported zero events and zero tools
+                events = []
+                for e in raw.get("events", []):
+                    try:
+                        events.append(Event(**e))
+                    except (TypeError, ValueError):
+                        continue
                 out.append(Run(id=raw.get("id", p.stem), created_at=raw.get("created_at", 0),
                                app=raw.get("app", ""), title=raw.get("title", ""),
-                               calls=calls).summary())
+                               calls=calls, events=events).summary())
             except (OSError, ValueError, TypeError):
                 continue
         out.sort(key=lambda r: r["updated_at"], reverse=True)

@@ -67,7 +67,9 @@ function renderRuns() {
       "<div class='rmeta'>" + esc(r.models.join(", ") || "—") + "</div></div>" +
       "<div class='rnum'>" + r.calls + "</div>" +
       "<div class='rnum'>" + r.tokens + "</div>" +
-      "<div class='rnum'>" + (r.errors ? "<span class='pill err'>" + r.errors + " err</span>" : "") + "</div>";
+      "<div class='rnum'>" + (r.errors ? "<span class='pill err'>" + r.errors + " err</span>" : "") +
+      (r.tools_unconfirmed ? "<span class='pill fb'>" + r.tools_unconfirmed + " unconfirmed</span>" : "") +
+      (r.fallback_calls ? "<span class='pill fb'>" + r.fallback_calls + " fallback</span>" : "") + "</div>";
     b.onclick = () => openRun(r.id);
     v.appendChild(b);
   }
@@ -81,8 +83,15 @@ async function openRun(id) {
   v.innerHTML = "<button class='btn btn-ghost btn-sm' id='back'>← all runs</button>" +
     "<h3 style='margin:12px 0 10px'>" + esc(run.id) +
     " <span class='sub'>" + run.calls.length + " calls · " +
-    (tl.items || []).length + " events</span></h3>";
+    (tl.items || []).length + " events" +
+    (run.tools_requested ? " · tools " + run.tools_requested + " requested · " +
+       (run.tools_confirmed || 0) + " executed · " + (run.tools_observed || 0) + " observed · " +
+       (run.tools_unconfirmed || 0) + " unconfirmed" : "") +
+    (run.finished ? "" : " · not finished") + "</span></h3>";
   $("#back").onclick = () => { state.openRun = null; render(); };
+
+  const banner = fallbackBanner(run);
+  if (banner) v.appendChild(banner);
 
   // the chronological view: one line per thing that happened
   const strip = document.createElement("div");
@@ -190,6 +199,30 @@ function el(tag, cls, text) {
   if (cls) n.className = cls;
   if (text !== undefined) n.textContent = text;
   return n;
+}
+
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec || 0));
+  if (sec < 60) return sec + "s";
+  const m = Math.floor(sec / 60);
+  return m + "m " + (sec % 60) + "s";
+}
+
+function fallbackBanner(run) {
+  if (!run.fallback_calls) return null;
+  const b = el("div", "fb-banner");
+  const served = (run.fallback_models || []).join(", ") || "the fallback";
+  const wanted = (run.fallback_intended || []).join(", ") || "the chosen model";
+  b.innerHTML =
+    "<b>\u26a0 Fallback used</b>" +
+    "<span>" + run.fallback_calls + " of " + run.calls.length +
+    " calls were answered by <code>" + esc(served) + "</code> instead of <code>" +
+    esc(wanted) + "</code>. " +
+    (run.on_fallback
+      ? "The agent was still on it when the run ended."
+      : "It recovered afterwards.") +
+    " Time on the wrong model: <b>" + esc(fmtDur(run.fallback_seconds)) + "</b>.</span>";
+  return b;
 }
 
 function previewRequest(c) {

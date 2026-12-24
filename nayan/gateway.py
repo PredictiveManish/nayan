@@ -19,6 +19,7 @@ Whatever the upstream returns is passed back unchanged. The trace is a copy,
 never a rewrite.
 """
 
+import hashlib
 import json
 import time
 from typing import Any, AsyncIterator
@@ -133,6 +134,47 @@ def _absorb_tool_deltas(slots: dict[int, dict[str, Any]], deltas) -> None:
                 slot["function"][field] += piece
 
 
+def _observe_tool_results(store: RunStore, run_id: str, messages: list[Any]) -> None:
+    """Notice tool results the agent sent back to the model.
+
+    A ``role: tool`` message in the next request is the only evidence a gateway
+    has that the model was *told* a result. It does not prove the tool ran: the
+    harness wrote that message and may have truncated, summarised or rewritten
+    the output on the way. So this emits ``tool_observed``, never ``tool_executed``.
+    """
+    try:
+        run = store.get(run_id)
+        if run is None:
+            return
+        pending: dict[str, tuple[str | None, str]] = {}
+        for e in run.events:
+            if e.type != "tool_requested":
+                continue
+            for c in (e.data or {}).get("calls") or []:
+                cid = c.get("id")
+                if cid:
+                    pending[cid] = (e.call_id,
+                                    (c.get("function") or {}).get("name") or "?")
+        seen = {(x.data or {}).get("tool_call_id") for x in run.events
+                if x.type == "tool_observed"}
+        for m in messages or []:
+            if not isinstance(m, dict) or m.get("role") != "tool":
+                continue
+            cid = m.get("tool_call_id")
+            if not cid or cid in seen or cid not in pending:
+                continue
+            content = m.get("content")
+            text = content if isinstance(content, str) else json.dumps(content, default=str)
+            call_id, name = pending[cid]
+            _emit(store, run_id, "tool_observed", call_id=call_id, tool=name,
+                  data={"tool_call_id": cid, "chars": len(text),
+                        "digest": hashlib.sha256(text.encode("utf-8", "replace")).hexdigest()[:16],
+                        "preview": text[:160],
+                        "note": "the model was told this; the tool was not observed running"})
+    except Exception:                                     # noqa: BLE001
+        pass
+
+
 def _sse_error(message: str) -> bytes:
     return (f"data: {json.dumps({'error': {'message': message}})}\n\n").encode()
 
@@ -191,6 +233,8 @@ async def chat_completions(
         return _error(f"{decision.model!r} is not registered", "routing_error", 422)
 
     run_id = hdrs.get("x-nayan-run") or new_run_id()
+    # before this call's own events: whatever the agent sent back from a tool
+    _observe_tool_results(store, run_id, messages)
     app_name = hdrs.get("x-nayan-app", "")
     stream = bool(body.get("stream"))
 

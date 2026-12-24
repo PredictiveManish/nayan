@@ -1,0 +1,31 @@
+# fly.io -- the shortest path to a public URL.
+#   fly launch --no-deploy --copy-config --name nayan-demo
+#   fly secrets set NAYAN_ALLOWED_HOSTS=nayan-demo.fly.dev
+#   fly deploy
+app = "nayan-demo"
+primary_region = "bom"          # Mumbai, closest to you
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  NAYAN_HOME = "/data"
+  # must match the hostname people type, or the Host guard answers 421
+  NAYAN_ALLOWED_HOSTS = "nayan-demo.fly.dev"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0      # scale to zero: a demo costs almost nothing
+
+  [http_service.concurrency]
+    type = "requests"
+    hard_limit = 40
+    soft_limit = 20
+
+[[vm]]
+  memory = "512mb"
+  cpu_kind = "shared"
+  cpus = 1

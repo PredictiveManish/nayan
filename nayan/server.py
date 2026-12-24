@@ -63,7 +63,20 @@ app = FastAPI(
 # record of what came through. All three live in ~/.nayan.
 # ---------------------------------------------------------------------------
 REGISTRY = Registry.load()
-STORE = RunStore()
+
+
+def _store_from_env() -> RunStore:
+    """Retention and body capture are the two settings a careful user changes
+    first, so they are readable from the environment rather than only in code."""
+    capture = os.environ.get("NAYAN_CAPTURE_BODIES", "1").lower() not in ("0", "false", "no")
+    try:
+        days = int(os.environ.get("NAYAN_RETENTION_DAYS", "7"))
+    except ValueError:
+        days = 7
+    return RunStore(capture_bodies=capture, retention_days=days)
+
+
+STORE = _store_from_env()
 CASES = RegressionStore()
 if REGISTRY.gateway_key:
     app.state.gateway_key = REGISTRY.gateway_key
@@ -127,6 +140,21 @@ def _allowed_hosts() -> set[str]:
     return hosts
 
 
+#: in a public demo, browsing is fine and changing things is not
+READ_ONLY = os.environ.get("NAYAN_READ_ONLY", "").lower() in ("1", "true", "yes")
+_READ_ONLY_ALLOWED = ("/api/run", "/api/run/stream", "/api/tokenize",
+                      "/api/models/card", "/api/weights", "/api/search")
+
+
+def _read_only_ok(path: str) -> bool:
+    """Match on path segments, not raw prefixes.
+
+    `/api/runs/x`.startswith("/api/run") is True, which would let a DELETE
+    through -- so a prefix only counts when it ends at a segment boundary.
+    """
+    return any(path == a or path.startswith(a + "/") for a in _READ_ONLY_ALLOWED)
+
+
 class Guard(BaseHTTPMiddleware):
     """Host check + session token, applied before any route runs."""
 
@@ -145,6 +173,15 @@ class Guard(BaseHTTPMiddleware):
             if not secrets.compare_digest(supplied, SESSION_TOKEN):
                 return JSONResponse(
                     {"detail": "missing or wrong session token; reload the dashboard"},
+                    status_code=403,
+                )
+
+        # a hosted demo is for looking, not for downloading models or deleting
+        # anything -- the write routes are refused before they can be reached
+        if READ_ONLY and request.method in ("POST", "DELETE", "PUT", "PATCH"):
+            if not _read_only_ok(request.url.path):
+                return JSONResponse(
+                    {"detail": "this deployment is read-only"},
                     status_code=403,
                 )
         return await call_next(request)

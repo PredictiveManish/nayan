@@ -90,8 +90,6 @@ Ollama and `.gguf` inspection work without it.
 **Guess the next token.** The model is a next-token predictor, so play it: five
 candidates, one was actually chosen. Pick, get scored, next round.
 
-![guess the next token](https://raw.githubusercontent.com/PredictiveManish/nayan/main/docs/screenshots/11-guess.png)
-
 **A glossary** behind the `?` in the top bar - 22 terms in plain language, from
 *token* to *KV cache*, searchable.
 
