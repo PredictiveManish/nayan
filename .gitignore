@@ -22,3 +22,4 @@ venv/
 .DS_Store
 CURRENT_STATE_AUDIT.md
 PRODUCT_*
+.build-venv
