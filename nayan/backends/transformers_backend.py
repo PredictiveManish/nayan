@@ -34,7 +34,7 @@ from ..trace import (
 from .base import Backend, BackendError, EventFn, RunParams
 
 #: how many decode steps keep full attention + hidden-state capture
-_DEEP_DECODE_STEPS = 4
+_DEEP_DECODE_STEPS = int(os.environ.get("NAYAN_DEEP_DECODE_STEPS", "0"))
 
 #: a loaded model nobody has used for this long is dropped (seconds)
 _IDLE_SECONDS = float(os.environ.get("NAYAN_MODEL_IDLE_SECONDS", "180"))
@@ -125,6 +125,7 @@ class TransformersBackend(Backend):
             raise BackendError(self.unavailable_reason) from exc
 
         ref = self._resolve(model_id)
+        is_local = ref != model_id and Path(ref).is_dir()
         want_attn = True
         dtype_name = os.environ.get("NAYAN_DTYPE", "").lower()
         device = self._device()
@@ -141,14 +142,15 @@ class TransformersBackend(Backend):
         if threads:
             torch.set_num_threads(threads)
 
+        local_kw = {"local_files_only": True} if is_local else {}
         loaders = [
-            dict(dtype=dtype, attn_implementation="eager"),
-            dict(dtype=dtype),
+            dict(dtype=dtype, attn_implementation="eager", **local_kw),
+            dict(dtype=dtype, **local_kw),
         ]
         last: Exception | None = None
         for kwargs in loaders:
             try:
-                tok = AutoTokenizer.from_pretrained(ref)
+                tok = AutoTokenizer.from_pretrained(ref, **local_kw)
                 model = AutoModelForCausalLM.from_pretrained(ref, **kwargs)
                 break
             except Exception as exc:
@@ -450,7 +452,8 @@ class TransformersBackend(Backend):
         rng = _Rng(params.seed)
         input_ids = torch.tensor([ids], dtype=torch.long, device=info["device"])
 
-        t0 = time.perf_counter()
+        run_t0 = time.perf_counter()
+        t0 = run_t0
         with torch.no_grad():
             out = _forward(
                 model,
@@ -466,6 +469,12 @@ class TransformersBackend(Backend):
             duration_ms=round(prefill_ms, 2),
             tokens_per_sec=round(len(ids) / (prefill_ms / 1000.0), 2) if prefill_ms else None,
             kv_bytes=_cache_bytes(cache),
+        )
+        self._emit(
+            on_event,
+            "prefill",
+            prefill=trace.prefill.to_dict(),
+            context_window=int(getattr(cfg, "max_position_embeddings", 0) or 0),
         )
 
         if params.capture_attention and out.attentions:
@@ -594,30 +603,35 @@ class TransformersBackend(Backend):
         trace.memory = mem.to_dict()
         trace.model_card = self.describe(model_id)
 
-        total_ms = prefill_ms + sum(s.duration_ms or 0 for s in trace.steps[1:])
+        decode_ms = sum(s.duration_ms or 0 for s in trace.steps[1:])
+        wall_ms = (time.perf_counter() - run_t0) * 1000.0
         trace.timing = {
             "stop_reason": stop_reason,
             "context_window": ctx,
             "prefill_ms": round(prefill_ms, 2),
-            "decode_ms": round(total_ms - prefill_ms, 2),
-            "total_ms": round(total_ms, 2),
+            "decode_ms": round(decode_ms, 2),
+            "total_ms": round(wall_ms, 2),
             "decode_steps": len(trace.steps),
-            "decode_tokens_per_sec": round(
-                (len(trace.steps) - 1) / ((total_ms - prefill_ms) / 1000.0), 2
-            )
-            if total_ms > prefill_ms
+            "decode_tokens_per_sec": round((len(trace.steps) - 1) / (decode_ms / 1000.0), 2)
+            if decode_ms > 0 and len(trace.steps) > 1
             else None,
         }
         trace.notes.append(
             "Logit lens applies the model's own final norm and unembedding to each layer's "
             "output, so layer L should reproduce the model's real prediction exactly."
         )
-        if len(trace.steps) > _DEEP_DECODE_STEPS:
+        if _DEEP_DECODE_STEPS > 0 and len(trace.steps) > _DEEP_DECODE_STEPS:
             trace.notes.append(
                 f"Per-layer attention and hidden states are recorded for the first "
                 f"{_DEEP_DECODE_STEPS} generated tokens only; after that the run keeps the "
                 "candidates and timing for every token but skips that capture, which is what "
                 "makes long generations fast."
+            )
+        elif len(trace.steps) > 1:
+            trace.notes.append(
+                "Per-layer attention and hidden states are captured on the prompt prefill pass; "
+                "decode steps record candidates and timing without materialising full attention "
+                "matrices on every token."
             )
         self._emit(on_event, "done", trace_id=trace.id, output=trace.output_text)
         return trace
@@ -656,14 +670,14 @@ class TransformersBackend(Backend):
             sampling.kept_after_top_k = 1
             sampling.kept_after_top_p = 1
             sampling.mass_kept = float(probs_full[chosen_id].item())
-            sampling.entropy_bits = round(entropy_bits(probs_full.tolist()), 4)
+            sampling.entropy_bits = round(float(_tensor_entropy_bits(probs_full).item()), 4)
             sampling.notes.append("temperature=0, so the argmax wins with no randomness.")
             kept_ids = [chosen_id]
         else:
             sampling.method = "sample"
             scaled = logits / params.temperature
             probs = torch.softmax(scaled, dim=-1)
-            sampling.entropy_bits = round(entropy_bits(probs.tolist()), 4)
+            sampling.entropy_bits = round(float(_tensor_entropy_bits(probs).item()), 4)
 
             order = torch.argsort(probs, descending=True)
             keep = torch.ones_like(probs, dtype=torch.bool)
@@ -905,6 +919,15 @@ def _cache_bytes(cache) -> int:
     return total
 
 
+def _tensor_entropy_bits(probs):
+    """Vectorized Shannon entropy (base 2) over the last dimension."""
+    import torch
+
+    p = probs.float()
+    log_p = torch.where(p > 0, torch.log2(p.clamp_min(1e-12)), torch.zeros_like(p))
+    return -(p * log_p).sum(dim=-1)
+
+
 def _layer_snapshots(
     hidden_states,
     attentions,
@@ -924,6 +947,27 @@ def _layer_snapshots(
     snaps: list[LayerSnapshot] = []
     prev_norm = None
 
+    # Batch final_norm + lm_head once across all layers instead of n_layers serial calls.
+    batched_probs = None
+    batched_logits = None
+    if n_layers > 0 and lm_head is not None and final_norm is not None:
+        with torch.no_grad():
+            if n_layers > 1:
+                inter = torch.stack(
+                    [hidden_states[i + 1][0, -1] for i in range(n_layers - 1)], dim=0
+                )
+                normed_inter = final_norm(inter.unsqueeze(0)).squeeze(0)
+                all_x = torch.cat([normed_inter, hidden_states[-1][0, -1].unsqueeze(0)], dim=0)
+            else:
+                all_x = hidden_states[-1][0, -1].unsqueeze(0)
+            batched_logits = lm_head(all_x.unsqueeze(0))[0].float()
+            batched_probs = torch.softmax(batched_logits, dim=-1)
+            k_top = min(5, batched_probs.shape[-1])
+            top_all = torch.topk(batched_probs, k=k_top, dim=-1)
+            top_ids_all = top_all.indices.tolist()
+            top_probs_all = top_all.values.tolist()
+            top_logits_all = torch.gather(batched_logits, -1, top_all.indices).tolist()
+
     for i in range(n_layers):
         snap = LayerSnapshot(layer=i)
         h = hidden_states[i + 1] if i + 1 < len(hidden_states) else hidden_states[-1]
@@ -939,10 +983,8 @@ def _layer_snapshots(
         if attentions and i < len(attentions):
             attn = attentions[i]  # (batch, heads, q, kv)
             row = attn[0, :, -1, :].float()  # attention of the newest token
-            heads, keys = row.shape
-            ent = []
-            for hh in range(heads):
-                ent.append(round(entropy_bits(row[hh].tolist()), 4))
+            _, keys = row.shape
+            ent = [round(float(v), 4) for v in _tensor_entropy_bits(row).tolist()]
             snap.head_entropy = ent
             snap.attn_entropy_bits = round(sum(ent) / len(ent), 4) if ent else None
             mean_row = row.mean(dim=0)
@@ -961,13 +1003,7 @@ def _layer_snapshots(
             snap.attn_peak_token = tokens[peak].text if peak < len(tokens) else ""
 
         # logit lens
-        if lm_head is not None and final_norm is not None:
-            is_last = i == n_layers - 1
-            x = hidden_states[-1][0, -1] if is_last else final_norm(last.unsqueeze(0).unsqueeze(0))
-            with torch.no_grad():
-                logits = lm_head(x.reshape(1, 1, -1))[0, -1].float()
-                probs = torch.softmax(logits, dim=-1)
-                top = torch.topk(probs, k=min(5, probs.shape[-1]))
+        if batched_probs is not None:
             snap.logit_lens = [
                 {
                     "id": int(t),
@@ -975,9 +1011,7 @@ def _layer_snapshots(
                     "logit": round(float(l), 4),
                     "text": decode(t) if decode else "",
                 }
-                for t, p, l in zip(
-                    top.indices.tolist(), top.values.tolist(), logits[top.indices].tolist()
-                )
+                for t, p, l in zip(top_ids_all[i], top_probs_all[i], top_logits_all[i])
             ]
         snaps.append(snap)
     return snaps
@@ -998,8 +1032,8 @@ def _attention_payload(attentions, tokens: list[TokenRecord], limit: int = 256) 
 
     for li, attn in enumerate(attentions):
         a = attn[0, :, -1, start:].float()  # (heads, kept keys)
-        rows.append([[round(float(v), 4) for v in head] for head in a])
-        entropies.append([round(entropy_bits(head), 4) for head in a.tolist()])
+        rows.append(torch.round(a * 10000.0).div(10000.0).tolist())
+        entropies.append([round(float(v), 4) for v in _tensor_entropy_bits(a).tolist()])
         flat_max = float(a.max())
         if flat_max > peak["weight"]:
             idx = int(torch.argmax(a).item())

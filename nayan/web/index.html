@@ -51,8 +51,8 @@
           <span class="dim">Serve it, then open <code>ollama:&lt;name&gt;</code> to run prompts.</span></div>
         <textarea id="prompt" rows="2" placeholder="Ask the model something - every step it takes will be recorded.">The capital of France is</textarea>
         <div class="controls">
-          <label title="blank or 0 = generate until the model stops on its own">max tokens
-            <input id="p-tokens" type="number" value="" min="0" max="100000" placeholder="auto"></label>
+          <label title="blank = 128 tokens; enter 0 for full context">max tokens
+            <input id="p-tokens" type="number" value="" min="0" max="100000" placeholder="128"></label>
           <label>temp <input id="p-temp" type="number" value="0" min="0" max="2" step="0.1"></label>
           <label>top-p <input id="p-topp" type="number" value="1" min="0" max="1" step="0.05"></label>
           <label>seed <input id="p-seed" type="number" placeholder="-"></label>

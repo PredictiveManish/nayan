@@ -259,9 +259,9 @@ async function runPrompt() {
   if (!prompt) { toast("type a prompt first"); return; }
   const tokCap = parseInt($("#p-tokens").value, 10);
   const params = {
-    // blank or 0: no ceiling -- run until the model emits its end token or the
-    // context window fills up
-    max_new_tokens: isNaN(tokCap) ? 0 : tokCap,
+    // blank defaults to 128 tokens so base models don't loop across the whole context;
+    // enter 0 explicitly to run until EOS or context limit
+    max_new_tokens: isNaN(tokCap) ? 128 : tokCap,
     temperature: +$("#p-temp").value || 0,
     top_p: +$("#p-topp").value || 1,
     raw_prompt: $("#p-raw").checked,
@@ -271,7 +271,7 @@ async function runPrompt() {
 
   state.running = true;
   state.lastError = null;
-  state.live = { tokens: [], steps: [], prefill: {}, capabilities: {}, model_name: state.model, notes: [] };
+  state.live = { tokens: [], steps: [], prefill: {}, capabilities: {}, model_name: state.model, notes: [], _t0: performance.now() };
   $("#btn-run").disabled = true;
   $("#btn-stop").hidden = false;
   setTab(state.tab);
@@ -308,7 +308,27 @@ async function runPrompt() {
       }
     }
   } catch (e) {
-    if (e.name !== "AbortError") {
+    if (e.name === "AbortError") {
+      if (state.live && state.live.steps.length) {
+        const decodeMs = state.live.steps.slice(1).reduce((a, s) => a + (s.duration_ms || 0), 0);
+        const prefillMs = (state.live.prefill && state.live.prefill.duration_ms) || 0;
+        const totalMs = Math.max(prefillMs + decodeMs, performance.now() - (state.live._t0 || performance.now()));
+        state.live.timing = {
+          stop_reason: "cancelled",
+          prefill_ms: prefillMs,
+          decode_ms: decodeMs,
+          total_ms: totalMs,
+          decode_steps: state.live.steps.length,
+          decode_tokens_per_sec: decodeMs > 0 && state.live.steps.length > 1
+            ? (state.live.steps.length - 1) / (decodeMs / 1000)
+            : null,
+        };
+        state.trace = state.live;
+        state.live = null;
+        renderView();
+        toast("stopped · " + state.trace.steps.length + " steps kept");
+      }
+    } else {
       state.lastError = e.message;
       toast(e.message, 12000);
     }
@@ -325,10 +345,13 @@ function handleEvent(ev) {
     state.live.tokens = ev.tokens || [];
     if (ev.rendered) state.live.rendered_prompt = ev.rendered;
     if (state.tab === "tokens") renderView();
+  } else if (ev.kind === "prefill") {
+    if (state.live) state.live.prefill = ev.prefill || {};
+    if (state.tab === "live") renderView();
   } else if (ev.kind === "step") {
     state.live.steps.push(ev);
     if (ev.chosen) state.live.tokens.push(ev.chosen);
-    if (state.tab === "decision") renderView();
+    if (state.tab === "decision" || state.tab === "live") renderView();
   } else if (ev.kind === "trace") {
     state.trace = ev.trace;
     state.live = null;
@@ -857,7 +880,8 @@ function viewLive(view, tr) {
   const steps = liveSteps();
   const prompt = (tr && (tr.prompt || $("#prompt").value)) || $("#prompt").value || "";
   const tokens = tr && tr.tokens ? tr.tokens : null;
-  const nPrompt = tr && tr.prefill ? (tr.prefill.n_tokens || 0) : 0;
+  const nPrompt = (tr && tr.prefill && tr.prefill.n_tokens)
+    || (tokens ? tokens.filter(t => t.source !== "generated").length : 0);
   const card = (state.card && state.card.card) || {};
   const nLayers = card.n_layers || (state.models.find(m => m.id === state.model) || {}).n_layers || 0;
 
@@ -999,6 +1023,12 @@ function viewLive(view, tr) {
 
   // ---- stats ----
   const t = (tr && tr.timing) || {};
+  const liveDecodeMs = steps.slice(1).reduce((a, s) => a + (s.duration_ms || 0), 0);
+  const prefillMs = t.prefill_ms ?? (tr && tr.prefill && tr.prefill.duration_ms) ?? null;
+  const tps = t.decode_tokens_per_sec ?? (liveDecodeMs > 0 && steps.length > 1
+    ? (steps.length - 1) / (liveDecodeMs / 1000)
+    : null);
+  const totalMs = t.total_ms ?? (tr && tr._t0 ? (performance.now() - tr._t0) : null);
   const stats = el("div", "live-stats");
   const add = (value, label, sub) => {
     const d = el("div", "lstat");
@@ -1009,11 +1039,11 @@ function viewLive(view, tr) {
   };
   const stopLabel = { eos: "end token", context: "context full", max_tokens: "your cap", cancelled: "stopped by you" };
   add(String(steps.length), "loops", "one per generated token");
-  add(stopLabel[t.stop_reason] || "-", "stopped because", "");
-  add(t.decode_tokens_per_sec ? t.decode_tokens_per_sec.toFixed(1) : "-", "tokens / second", "measured");
+  add(stopLabel[t.stop_reason] || (state.running ? "running…" : "-"), "stopped because", "");
+  add(tps ? tps.toFixed(1) : "-", "tokens / second", "measured");
   add(String(nPrompt), "tokens in the prompt", "");
-  add(t.prefill_ms ? (t.prefill_ms / 1000).toFixed(2) + " s" : "-", "prefill", "the prompt, once");
-  add(t.total_ms ? (t.total_ms / 1000).toFixed(2) + " s" : "-", "total", "measured");
+  add(prefillMs ? (prefillMs / 1000).toFixed(2) + " s" : "-", "prefill", "the prompt, once");
+  add(totalMs ? (totalMs / 1000).toFixed(2) + " s" : "-", "total", "measured");
   view.appendChild(stats);
 
   paintLive();
@@ -1521,8 +1551,12 @@ function probChart(conf, series, layers, finalText, firstTop, final) {
 const W = { map: null, block: 0, tensor: null, codes: false, tail: false, data: null,
             loading: false, err: null, token: null, tokenData: null };
 
+function isLocalGgufModel(m) {
+  return !!(m && m.id && (m.id.startsWith("gguf:") || (m.id.startsWith("ollama:") && !m.id.endsWith(":cloud"))));
+}
+
 function weightsSupported() {
-  return state.model && (state.model.startsWith("gguf:") || state.model.startsWith("ollama:"));
+  return state.model && isLocalGgufModel({ id: state.model });
 }
 
 async function loadWeightsMap() {
@@ -1568,7 +1602,7 @@ function viewWeights(view) {
       "<div class='note'>This view opens a GGUF file and decodes its weights. It works for " +
       "<code>gguf:</code> and <code>ollama:</code> models - a Hugging Face repo or a cloud " +
       "endpoint keeps its weights somewhere nayan cannot read.</div>";
-    const ggufs = state.models.filter(m => m.id.startsWith("gguf:") || m.id.startsWith("ollama:"));
+    const ggufs = state.models.filter(isLocalGgufModel);
     const row = el("div", "empty-actions");
     for (const gm of ggufs.slice(0, 3)) {
       const b = el("button", "btn btn-sm", "Open " + gm.name);
@@ -2063,7 +2097,9 @@ function viewMemory(view, tr) {
     p.appendChild(el("div", "note",
       "Run a prompt to measure memory at the real sequence length, or open the model card for the theoretical numbers."));
     view.appendChild(p);
-    renderMemoryEstimate(view, card);
+    const slot = el("div", "mem-est-slot");
+    view.appendChild(slot);
+    renderMemoryEstimate(slot);
     return;
   }
 
@@ -2136,10 +2172,13 @@ function viewMemory(view, tr) {
   view.appendChild(np);
 }
 
-async function renderMemoryEstimate(view, card) {
+async function renderMemoryEstimate(slot) {
   if (!state.model) return;
+  const reqId = (state._memReqId = (state._memReqId || 0) + 1);
+  const modelId = state.model;
   try {
-    const mem = await api("/api/memory?model=" + encodeURIComponent(state.model));
+    const mem = await api("/api/memory?model=" + encodeURIComponent(modelId));
+    if (reqId !== state._memReqId || modelId !== state.model || state.tab !== "memory" || !slot.isConnected) return;
     const p = el("div", "panel");
     p.style.marginTop = "14px";
     p.innerHTML = "<h3>At " + mem.seq_len.toLocaleString() + " tokens <span class='sub'>computed from the architecture</span></h3>";
@@ -2158,7 +2197,8 @@ async function renderMemoryEstimate(view, card) {
       t.appendChild(r);
     }
     p.appendChild(t);
-    view.appendChild(p);
+    slot.innerHTML = "";
+    slot.appendChild(p);
   } catch (e) { /* nothing to show */ }
 }
 
