@@ -148,6 +148,8 @@ jobs:
           name: python-package
           path: dist
       - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          skip-existing: true
 
   release:
     needs: [binaries, package]
